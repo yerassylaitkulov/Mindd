@@ -83,6 +83,10 @@ body{font-family:'Geist',system-ui,sans-serif;background:var(--bg);color:var(--i
 .topics-col::-webkit-scrollbar{display:none}
 .topic-hd{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:12px 12px 6px;font-family:'Geist Mono',monospace}
 .tpic{display:flex;align-items:center;justify-content:space-between;padding:7px 12px;font-size:12.5px;color:var(--muted);cursor:pointer;transition:all .12s;user-select:none}
+.tcm-item{padding:7px 12px;font-size:13px;color:var(--ink);cursor:pointer;border-radius:5px;font-family:'Geist',sans-serif;display:flex;align-items:center;gap:7px}
+.tcm-item:hover{background:#252320}
+.tcm-danger{color:#e85a5a}
+.tcm-danger:hover{background:#1e0808}
 .tpic:hover{background:var(--surface2);color:var(--ink)}
 .tpic.active{background:var(--gold-bg);color:var(--gold);font-weight:500}
 .tbadge{font-size:10px;font-family:'Geist Mono',monospace;color:var(--subtle);background:var(--surface2);padding:1px 6px;border-radius:99px}
@@ -1312,9 +1316,12 @@ const SK={notes:'mind_n',tags:'mind_t',topics:'mind_tp',kanban:'mind_kb',cal:'mi
 let notes   = JSON.parse(localStorage.getItem(SK.notes)  ||'[]');
 let allTags = JSON.parse(localStorage.getItem(SK.tags)   ||'["idea","question","insight","todo","reference","memory","goal","quote"]');
 let topics  = JSON.parse(localStorage.getItem(SK.topics) ||'["Thoughts","Learning","Work","Personal","Goals"]');
-let topicColors = JSON.parse(localStorage.getItem('mind_topic_colors')||'{}');
+let topicColors   = JSON.parse(localStorage.getItem('mind_topic_colors')||'{}');
+let topicStickers = JSON.parse(localStorage.getItem('mind_topic_stickers')||'{}');
 function saveTopicColors(){ localStorage.setItem('mind_topic_colors', JSON.stringify(topicColors)); }
+function saveTopicStickers(){ localStorage.setItem('mind_topic_stickers', JSON.stringify(topicStickers)); }
 function getTopicColor(t){ return topicColors[t]||'#8ab4f8'; }
+function getTopicSticker(t){ return topicStickers[t]||''; }
 let kanban  = JSON.parse(localStorage.getItem(SK.kanban) ||'{"todo":[{"id":1,"text":"Set up your second brain","date":"today"}],"doing":[],"done":[],"idea":[{"id":2,"text":"Add more topics","date":"today"}]}');
 let calEvts = JSON.parse(localStorage.getItem(SK.cal)    ||'{}');
 let cfg     = JSON.parse(localStorage.getItem(SK.cfg)    ||'{}');
