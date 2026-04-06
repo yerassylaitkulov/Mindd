@@ -7277,14 +7277,7 @@ function _workRefillAndSync(sid){
   if(!s.schedule?.length){ alert('No schedule set. Right-click student → Edit to add a schedule first.'); return; }
   const att=workData.attendance[sid]||[];
   const cells=att.filter(c=>c.month===mg);
-  // Check if student has any done lessons — if yes, anchor from last lesson (no firstDate needed)
-  // If no done lessons at all and no firstDate, we can't compute upcoming dates
-  const hasDone=cells.some(c=>c.date&&(c.status==='done'||c.status==='missed'));
-  if(!hasDone&&!s.firstDate){
-    alert('No lessons recorded yet. Please enter a "First lesson date" in the edit modal so upcoming dates can be calculated.');
-    return;
-  }
-  // Clear only planned (unconfirmed) dates — keep done/missed and manually set dates
+  // Clear only planned (unconfirmed) dates — keep done/missed
   cells.forEach(c=>{ if(c.status==='empty'&&!c._manualDate){ c.date=''; c._plannedTs=0; c._plannedFull=''; } });
   _workAutoFillDates(sid, mg, cells, s.firstDate||'');
   workSave();
@@ -7300,30 +7293,19 @@ function _workRefillAndSync(sid){
 }
 
 // ── AUTO-FILL DATES FROM SCHEDULE ──
-// Fills empty cells with upcoming scheduled dates.
-// startDateStr (YYYY-MM-DD): used only for brand-new students with no done lessons.
-// For students with existing done/missed lessons, we always start from the day after their last lesson.
+// Anchor is always TODAY — future dates computed purely from schedule,
+// independent of when past lessons happened (they may have been postponed).
 function _workAutoFillDates(sid, monthKey, cells, startDateStr){
   const s = workData.students.find(x=>x.id===sid);
   if(!s||!s.schedule||!s.schedule.length) return;
 
-  // Find the last cell that has a confirmed date (done or missed, or empty with a date)
-  const confirmedDates = cells
-    .filter(c => c.date && (c.status==='done' || c.status==='missed'))
-    .map(c => _parseCellDate(c.date));
-  confirmedDates.sort((a,b)=>a-b);
-  const lastConfirmed = confirmedDates.length ? confirmedDates[confirmedDates.length-1] : null;
-
-  // Anchor: day after last confirmed lesson, or startDateStr for brand new students
-  let anchor;
-  if(lastConfirmed){
-    anchor = new Date(lastConfirmed);
-    anchor.setDate(anchor.getDate() + 1); // start from day after last lesson
-  } else if(startDateStr){
-    anchor = new Date(startDateStr + 'T12:00:00');
-    if(isNaN(anchor.getTime())) return;
-  } else {
-    return; // nothing to go on
+  // Always anchor from today so planned dates are accurate
+  const today = new Date(); today.setHours(12,0,0,0);
+  let anchor = today;
+  // For brand-new students with a future firstDate, use that instead
+  if(startDateStr){
+    const sd = new Date(startDateStr+'T12:00:00');
+    if(!isNaN(sd.getTime()) && sd > today) anchor = sd;
   }
 
   // Generate scheduled dates from anchor, 6 months out
