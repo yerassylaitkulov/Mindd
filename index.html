@@ -7277,8 +7277,12 @@ function _workRefillAndSync(sid){
   if(!s.schedule?.length){ alert('No schedule set. Right-click student → Edit to add a schedule first.'); return; }
   const att=workData.attendance[sid]||[];
   const cells=att.filter(c=>c.month===mg);
-  // Clear only planned (unconfirmed) dates — keep done/missed
-  cells.forEach(c=>{ if(c.status==='empty'&&!c._manualDate){ c.date=''; c._plannedTs=0; c._plannedFull=''; } });
+  // Clear ALL empty cell dates + manual flags — re-fill from scratch
+  cells.forEach(c=>{
+    if(c.status==='empty'){
+      c.date=''; c._plannedTs=0; c._plannedFull=''; c._manualDate=false; c.time='';
+    }
+  });
   _workAutoFillDates(sid, mg, cells, s.firstDate||'');
   workSave();
   workRenderSidebar(); workRenderAttendance();
@@ -7338,8 +7342,8 @@ function _workAutoFillDates(sid, monthKey, cells, startDateStr){
   // Fill only empty cells without a manually-confirmed date
   let di = 0;
   cells.forEach(cell => {
-    if(cell.status !== 'empty') return;        // done/missed — don't touch
-    if(cell._manualDate && cell.date) return;  // user manually set AND has a date — respect it
+    if(cell.status !== 'empty') return;  // done/missed — don't touch
+    if(cell._manualDate && cell.date) return;  // calendar-dragged — respect it
     if(di < unique.length){
       cell.date        = unique[di].display;
       cell._plannedTs  = unique[di].ts;
