@@ -5281,6 +5281,41 @@ function finFmt(n) {
 }
 
 // ── RENDER ──
+
+function finWireBarTooltips(){
+  const bars=document.querySelectorAll('#fin-daily-bars .fin-daily-bar');
+  const tip=document.getElementById('fin-day-tooltip');
+  if(!tip)return;
+  bars.forEach(bar=>{
+    const v=parseInt(bar.dataset.val)||0;
+    const day=bar.dataset.day;
+    bar.addEventListener('mouseenter',()=>{
+      if(!v)return;
+      tip.textContent='Day '+day+': '+finFmt(v);
+      const rect=bar.getBoundingClientRect();
+      const pRect=tip.parentElement?.getBoundingClientRect()||rect;
+      tip.style.display='block';
+      tip.style.left=(rect.left-pRect.left+rect.width/2)+'px';
+    });
+    bar.addEventListener('mouseleave',()=>{ tip.style.display='none'; });
+  });
+  // Wire personal bars
+  const pbars=document.querySelectorAll('#fin-personal-bars div[data-day]');
+  const ptip=document.getElementById('fin-personal-tooltip');
+  if(ptip) pbars.forEach(bar=>{
+    const v=parseInt(bar.dataset.val)||0;
+    const day=bar.dataset.day;
+    bar.addEventListener('mouseenter',()=>{
+      if(!v)return;
+      ptip.textContent='Day '+day+': '+finFmt(v);
+      const rect=bar.getBoundingClientRect();
+      const pRect=ptip.parentElement?.getBoundingClientRect()||rect;
+      ptip.style.display='block';
+      ptip.style.left=(rect.left-pRect.left+rect.width/2)+'px';
+    });
+    bar.addEventListener('mouseleave',()=>{ ptip.style.display='none'; });
+  });
+}
 function finRender() {
   const month   = finGetMonth(finCurrentMonth);
   const entries = month.entries;
@@ -5407,17 +5442,23 @@ function finRenderAnalytics(entries, cats, incomeSources, openBal, totalIncome, 
     };
     const avgPts = Array.from({length:31},(_,i)=>[i/30*280+10, avg7(i)]).filter(p=>p[1]!==null);
     const avgD = avgPts.map((p,i)=>(i===0?'M':'L')+p[0]+','+(60-Math.round(p[1]/maxP*50))).join(' ');
-    personalTrend = `<div class="fin-section-title" style="margin-top:4px">Personal expenses trend</div>
+    const maxP2=Math.max(...activePDays,1);
+    const pBarsHtml=pVals.map((v,i)=>{
+      const h=v?Math.max(3,Math.round(v/maxP2*72)):2;
+      const bg=v?'#8b5cf6':'#1a1816';
+      const op=v?1:.15;
+      return `<div style="flex:1;background:${bg};height:${h}px;opacity:${op};border-radius:2px 2px 0 0;cursor:default;min-width:0" data-day="${i+1}" data-val="${v||0}"></div>`;
+    }).join('');
+    personalTrend = `<div class="fin-section-title" style="margin-top:4px">Personal expenses</div>
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:20px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <span style="font-size:12px;color:var(--muted)">Daily spend · <span style="color:#8ab4f8">blue</span> = 7-day avg</span>
-        <span style="font-size:12px;font-weight:600;color:#4285f4;font-family:'Geist Mono',monospace">${finFmt(catTotals['Personal']||0)}</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <span style="font-size:12px;color:var(--muted)">Daily personal spend</span>
+        <span style="font-size:12px;font-weight:600;color:#8b5cf6;font-family:'Geist Mono',monospace">${finFmt(catTotals['Personal']||0)}</span>
       </div>
-      <svg viewBox="0 0 300 70" style="width:100%;height:70px;overflow:visible">
-        <path d="${pathD}" fill="none" stroke="#4285f444" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        ${linePts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#4285f4" opacity=".7"/>`).join('')}
-        <path d="${avgD}" fill="none" stroke="#8ab4f8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
+      <div style="position:relative">
+        <div id="fin-personal-tooltip" style="display:none;position:absolute;top:-28px;background:#1a1816;border:1px solid #3a3630;border-radius:5px;padding:3px 8px;font-size:11px;font-family:'Geist Mono',monospace;color:#8b5cf6;white-space:nowrap;pointer-events:none;z-index:10;transform:translateX(-50%)"></div>
+        <div id="fin-personal-bars" style="display:flex;align-items:flex-end;gap:2px;height:76px">${pBarsHtml}</div>
+      </div>
       <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--subtle);font-family:'Geist Mono',monospace;margin-top:4px">
         <span>Day 1</span><span>Day 31</span>
       </div>
@@ -5458,9 +5499,13 @@ function finRenderAnalytics(entries, cats, incomeSources, openBal, totalIncome, 
     ${incomeBreakdown}
 
     <div class="fin-section-title">Daily spending</div>
-    <div class="fin-daily-chart" style="margin-bottom:20px">
-      ${dayVals.map((v,i)=>`<div class="fin-daily-bar" title="Day ${i+1}: ${finFmt(v)}"
-        style="height:${v>0?Math.max(4,Math.round(v/maxDay*76)):2}px;background:${v>0?'#4285f4':'#1a1816'};opacity:${v>0?1:.2}"></div>`).join('')}
+    <div style="position:relative;margin-bottom:20px">
+      <div id="fin-day-tooltip" style="display:none;position:absolute;top:-28px;background:#1a1816;border:1px solid #3a3630;border-radius:5px;padding:3px 8px;font-size:11px;font-family:'Geist Mono',monospace;color:#34d399;white-space:nowrap;pointer-events:none;z-index:10;transform:translateX(-50%)"></div>
+      <div class="fin-daily-chart" id="fin-daily-bars">
+        ${dayVals.map((v,i)=>`<div class="fin-daily-bar"
+          style="height:${v>0?Math.max(4,Math.round(v/maxDay*76)):2}px;background:${v>0?'#4285f4':'#1a1816'};opacity:${v>0?1:.2}"
+          data-day="${i+1}" data-val="${v}"></div>`).join('')}
+      </div>
     </div>
 
     ${personalTrend}
@@ -5479,6 +5524,9 @@ function finRenderAnalytics(entries, cats, incomeSources, openBal, totalIncome, 
       </div>`).join('')}
     </div>
   `;
+
+  // Wire daily bar tooltips
+  finWireBarTooltips();
 }
 
 
@@ -7305,11 +7353,11 @@ function _workAutoFillDates(sid, monthKey, cells, startDateStr){
     seen.add(x.ts); return true;
   });
 
-  // Fill only empty cells that don't have a manually confirmed date
+  // Fill only empty cells without a manually-confirmed date
   let di = 0;
   cells.forEach(cell => {
-    if(cell.status !== 'empty') return;   // done/missed — don't touch
-    if(cell._manualDate) return;           // user manually set — respect it
+    if(cell.status !== 'empty') return;        // done/missed — don't touch
+    if(cell._manualDate && cell.date) return;  // user manually set AND has a date — respect it
     if(di < unique.length){
       cell.date        = unique[di].display;
       cell._plannedTs  = unique[di].ts;
