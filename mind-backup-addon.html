@@ -1,0 +1,111 @@
+<script>
+// ── FULL BACKUP ADD-ON ── paste this whole block just above </body>
+(function(){
+  // Every app key starts with "mind_" (students, finance, notes, calendar, sheets...)
+  function snapshot(){
+    const data={};
+    Object.keys(localStorage).sort().forEach(k=>{
+      if(k.startsWith('mind_') && k!=='mind_backup_id') data[k]=localStorage.getItem(k);
+    });
+    return data;
+  }
+  const pack=data=>JSON.stringify({type:'mind-full-backup',at:new Date().toISOString(),data},null,2);
+  const today=()=>new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
+
+  // A new id after browser data is cleared, so old backup files are never overwritten
+  let id=localStorage.getItem('mind_backup_id');
+  if(!id){ id=Date.now().toString(36); localStorage.setItem('mind_backup_id',id); }
+
+  function download(){
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([pack(snapshot())],{type:'application/json'}));
+    a.download='mind-full-backup-'+today()+'.json';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }
+
+  function restore(){
+    const inp=document.createElement('input');
+    inp.type='file'; inp.accept='.json';
+    inp.onchange=async()=>{
+      try{
+        const b=JSON.parse(await inp.files[0].text());
+        if(b.type!=='mind-full-backup') throw new Error('This is not a full backup file.');
+        if(!confirm('Replace current data with the backup from '+new Date(b.at).toLocaleString()+'?')) return;
+        Object.keys(snapshot()).forEach(k=>localStorage.removeItem(k));
+        Object.entries(b.data).forEach(([k,v])=>localStorage.setItem(k,v));
+        location.reload();
+      }catch(e){ alert('Restore failed: '+e.message); }
+    };
+    inp.click();
+  }
+
+  // ── Automatic backup into a folder (Chrome / Edge on a computer) ──
+  let dir=null, last='', busy=false;
+
+  function db(mode,fn){
+    return new Promise((res,rej)=>{
+      const open=indexedDB.open('mind_backup',1);
+      open.onupgradeneeded=()=>open.result.createObjectStore('h');
+      open.onerror=()=>rej(open.error);
+      open.onsuccess=()=>{
+        const tx=open.result.transaction('h',mode);
+        const req=fn(tx.objectStore('h'));
+        tx.oncomplete=()=>{ open.result.close(); res(req.result); };
+        tx.onerror=()=>rej(tx.error);
+      };
+    });
+  }
+
+  async function write(){
+    if(!dir||busy) return;
+    const data=snapshot(), now=JSON.stringify(data);
+    if(now===last) return;
+    busy=true;
+    try{
+      const file=await dir.getFileHandle('mind-'+today()+'-'+id+'.json',{create:true});
+      const w=await file.createWritable();
+      await w.write(pack(data));
+      await w.close();
+      last=now;
+      label('✓ Auto-backup on');
+    }catch(e){ console.warn(e); label('⚠ Backup stopped: click'); dir=null; }
+    busy=false;
+  }
+
+  async function enable(){
+    if(!window.showDirectoryPicker){ alert('Auto-backup needs Chrome or Edge on a computer. Use "Backup" instead.'); return; }
+    try{
+      let h=await db('readonly',s=>s.get('dir'));
+      // Reuse the saved folder if the browser allows it, otherwise pick one
+      if(!h || dir || await h.requestPermission({mode:'readwrite'})!=='granted'){
+        h=await window.showDirectoryPicker({mode:'readwrite'});
+        await db('readwrite',s=>s.put(h,'dir'));
+      }
+      dir=h; last=''; await write();
+    }catch(e){ if(e.name!=='AbortError') alert('Could not start auto-backup: '+e.message); }
+  }
+
+  // ── Buttons in the top bar ──
+  const bar=document.querySelector('.topbar-right');
+  function button(text,fn){
+    const b=document.createElement('button');
+    b.className='btn'; b.textContent=text; b.onclick=fn;
+    bar.prepend(b); return b;
+  }
+  button('Restore',restore);
+  button('Backup',download);
+  const auto=button('⚠ Turn on auto-backup',enable);
+  function label(t){ auto.textContent=t; }
+
+  window.exportJSON=download; // Settings → Export JSON now includes everything
+
+  // Resume after a reload if permission is still granted
+  if(window.showDirectoryPicker){
+    db('readonly',s=>s.get('dir')).then(async h=>{
+      if(h && await h.queryPermission({mode:'readwrite'})==='granted'){ dir=h; write(); }
+    }).catch(console.warn);
+  }
+  setInterval(write,3000);
+})();
+</script>
