@@ -1,0 +1,33 @@
+name: Collect news
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */6 * * *"
+permissions:
+  contents: write
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch headlines
+        run: |
+          python3 - <<'PY'
+          import json, datetime, urllib.request, urllib.parse
+          import xml.etree.ElementTree as ET
+          TOPICS = {"Kazakhstan": "Kazakhstan", "Technology": "technology AI",
+                    "English teaching": "English language teaching", "Markets": "stock markets"}
+          out = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "topics": {}}
+          for name, q in TOPICS.items():
+              url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=" + urllib.parse.quote(q + " when:2d")
+              xml = urllib.request.urlopen(url, timeout=30).read()
+              out["topics"][name] = [{"title": i.findtext("title"), "link": i.findtext("link")}
+                                     for i in ET.fromstring(xml).findall(".//item")[:4]]
+          json.dump(out, open("news.json", "w"), ensure_ascii=False, indent=1)
+          PY
+      - name: Save
+        run: |
+          git config user.name "news-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add news.json
+          git diff --cached --quiet || (git commit -m "Update news" && git pull --rebase && git push)
