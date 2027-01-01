@@ -8489,7 +8489,7 @@ body.in-notes .quickbar{display:none}
    <div class="hc"><h3>Assistant <span><button class="btn" id="h-key">AI key</button> <button class="btn" id="h-go">Plan my day</button></span></h3><div class="out" id="h-focus"></div><input type="text" id="h-q" placeholder="Ask a question and press Enter"/><label><input type="checkbox" id="h-note"/> Include my last opened note</label><div class="out" id="h-ans"></div></div>
    <div class="h-sec"><h2>News</h2><div class="seg"><button data-m="topics">Today</button><button data-m="week">This week</button></div></div>
    <div class="hc sum"><h3>Summary <em>Written by AI from the headlines</em></h3><div id="h-sum" class="out"></div></div>
-   <div class="hc"><h3>Original headlines <em>From news sources</em></h3><div id="h-news">Loading…</div></div><div class="h-ver">Mind · version 11</div></div>`;
+   <div class="hc"><h3>Original headlines <em>From news sources</em></h3><div id="h-news">Loading…</div></div><div class="h-ver">Mind · version 13</div></div>`;
   document.querySelector('.content').appendChild(view);
   const $=id=>document.getElementById(id);
 
@@ -8525,19 +8525,31 @@ body.in-notes .quickbar{display:none}
     const key=localStorage.getItem('ai_key'); if(!key) return;
     el.textContent='Thinking…';
     try{
-      let r,d;
-      for(const [i,model] of ['gemini-flash-latest','gemini-flash-latest','gemini-flash-lite-latest'].entries()){
-        if(i) await new Promise(done=>setTimeout(done,2000));
-        r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+      let r;
+      for(const [i,model] of ['gemini-flash-lite-latest','gemini-flash-latest'].entries()){
+        r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{
           method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
           body:JSON.stringify({contents:[{parts:[{text}]}]})});
-        d=await r.json();
         if(r.ok||![429,500,503].includes(r.status)) break;
-        el.textContent='Google is busy, trying again…';
+        if(!i) el.textContent='Google is busy, trying another model…';
       }
-      if(!r.ok) throw new Error(d.error?.message||r.status);
-      el.textContent=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/\*\*/g,'')||'No answer.';
-      return el.textContent;
+      if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.error?.message||r.status); }
+      const reader=r.body.getReader(), dec=new TextDecoder();
+      let buf='', out='';
+      const take=line=>{
+        if(!line.startsWith('data:')) return;
+        const d=JSON.parse(line.slice(5));
+        out+=(d.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('');
+        if(out) el.textContent=out.replace(/\*\*|^#+ /gm,'');
+      };
+      for(;;){
+        const {done,value}=await reader.read();
+        buf+=done?'\n':dec.decode(value,{stream:true});
+        const lines=buf.split('\n'); buf=lines.pop(); lines.forEach(take);
+        if(done) break;
+      }
+      if(!out) el.textContent='No answer.';
+      return out?el.textContent:undefined;
     }catch(e){ el.textContent='AI error: '+e.message; }
   }
   const context=()=>'Date: '+today()+'\n'+(reminders()||'Nothing scheduled.');
@@ -8704,7 +8716,7 @@ body.in-notes .quickbar{display:none}
 // ── GOAL MAP (saved under mind_, so backups include it) ──
 (function(){
   let m; try{ m=JSON.parse(localStorage.getItem('mind_map')); }catch(e){}
-  m=m||{nodes:[{id:1,t:'goal',x:300,y:40,text:'My goal'},{id:2,t:'step',x:300,y:220,text:'First small step'},{id:3,t:'if',x:300,y:300,text:'Did it work?'}],edges:[{a:1,b:2},{a:2,b:3}]};
+  m=m||{nodes:[{id:1,t:'goal',x:300,y:40,text:'My goal'},{id:2,t:'step',x:300,y:200,text:'First small step'},{id:3,t:'if',x:300,y:360,text:'Did it work?'}],edges:[{a:1,b:2},{a:2,b:3}]};
   let sel=null, linking=false, z=1, ox=20, oy=20;
   const save=()=>{ localStorage.setItem('mind_map',JSON.stringify(m)); pulse(); };
   const tab=document.createElement('button');
@@ -8767,6 +8779,46 @@ body.in-notes .quickbar{display:none}
     menu(v,[['New goal',add('goal','New goal')],['New step',add('step','New step')],['New question',add('if','Question?')],null,['Reset zoom',()=>{ z=1; ox=oy=20; view_(); }]]);
   };
 
+  // springy movement: linked boxes pull each other, overlapping boxes push apart
+  let run=0;
+  function springs(grab){
+    const me=++run, state={x:grab.x,y:grab.y,held:true};
+    const linked=new Set([grab.id]);
+    for(const id of linked) m.edges.forEach(g=>{ if(g.a===id) linked.add(g.b); if(g.b===id) linked.add(g.a); });
+    const ns=m.nodes.map(n=>({n,el:mc.querySelector('[data-id="'+n.id+'"]'),w:n.w||220,h:n.h||84,vx:0,vy:0}));
+    const by=new Map(ns.map(o=>[o.n.id,o]));
+    const cx=o=>o.n.x+o.w/2, cy=o=>o.n.y+o.h/2;
+    const links=m.edges.filter(g=>linked.has(g.a)).map(g=>{ const a=by.get(g.a), b=by.get(g.b); return {a,b,len:Math.max(130,Math.hypot(cx(b)-cx(a),cy(b)-cy(a)))}; });
+    let calm=0, frames=0;
+    (function tick(){
+      if(me!==run||!view.classList.contains('active')) return;
+      if(state.held){ grab.x=state.x; grab.y=state.y; }
+      links.forEach(({a,b,len})=>{
+        const dx=cx(b)-cx(a), dy=cy(b)-cy(a), d=Math.hypot(dx,dy)||1, f=(d-len)/d*.035;
+        a.vx+=dx*f; a.vy+=dy*f; b.vx-=dx*f; b.vy-=dy*f;
+      });
+      for(let i=0;i<ns.length;i++) for(let j=i+1;j<ns.length;j++){
+        const a=ns[i], b=ns[j], dx=cx(b)-cx(a), dy=cy(b)-cy(a);
+        const ox_=(a.w+b.w)/2+16-Math.abs(dx), oy_=(a.h+b.h)/2+16-Math.abs(dy);
+        if(ox_<=0||oy_<=0) continue;
+        if(ox_<oy_){ const f=ox_*.06*(dx<0?-1:1); a.vx-=f; b.vx+=f; }
+        else{ const f=oy_*.06*(dy<0?-1:1); a.vy-=f; b.vy+=f; }
+      }
+      let speed=0;
+      ns.forEach(o=>{
+        o.vx*=.78; o.vy*=.78;
+        if(o.n===grab&&state.held){ o.vx=o.vy=0; }
+        o.n.x+=o.vx; o.n.y+=o.vy; speed=Math.max(speed,Math.abs(o.vx),Math.abs(o.vy));
+        o.el.style.left=o.n.x+'px'; o.el.style.top=o.n.y+'px';
+      });
+      arrows();
+      calm=!state.held&&speed<.08?calm+1:0;
+      if(!state.held&&(calm>8||++frames>240)) return save();
+      requestAnimationFrame(tick);
+    })();
+    return state;
+  }
+
   function arrows(){
     const by=id=>m.nodes.find(n=>n.id===id);
     const svg=mc.querySelector('svg');
@@ -8814,6 +8866,7 @@ body.in-notes .quickbar{display:none}
     };
   }
   function draw(){
+    run++;
     mc.innerHTML='<svg></svg>';
     m.nodes.forEach(n=>{
       const el=document.createElement('div');
@@ -8824,17 +8877,17 @@ body.in-notes .quickbar{display:none}
         if(el.isContentEditable||e.button) return;
         document.activeElement?.blur();
         const sx=e.clientX, sy=e.clientY; let moved=false;
-        const ids=new Set([n.id]);
-        if(!e.shiftKey) for(const id of ids) m.edges.forEach(g=>{ if(g.a===id&&m.nodes.find(x=>x.id===g.b)?.t!=='goal') ids.add(g.b); });
-        const group=m.nodes.filter(x=>ids.has(x.id)).map(x=>({x,x0:x.x,y0:x.y,el:mc.querySelector('[data-id="'+x.id+'"]')}));
+        const gx=n.x, gy=n.y; let drag=null;
         el.setPointerCapture(e.pointerId);
         el.onpointermove=v=>{
           if(!moved&&Math.hypot(v.clientX-sx,v.clientY-sy)<4) return;
           moved=true;
-          group.forEach(o=>{ o.x.x=o.x0+(v.clientX-sx)/z; o.x.y=o.y0+(v.clientY-sy)/z; o.el.style.left=o.x.x+'px'; o.el.style.top=o.x.y+'px'; });
-          arrows();
+          const x=gx+(v.clientX-sx)/z, y=gy+(v.clientY-sy)/z;
+          if(e.shiftKey){ run++; n.x=x; n.y=y; place(); arrows(); return; }
+          if(!drag) drag=springs(n);
+          drag.x=x; drag.y=y;
         };
-        el.onpointerup=()=>{ el.onpointermove=el.onpointerup=null; moved?save():pick(n); };
+        el.onpointerup=el.onpointercancel=()=>{ el.onpointermove=el.onpointerup=el.onpointercancel=null; if(drag) drag.held=false; moved?save():pick(n); };
       };
       el.ondblclick=()=>edit(el,n);
       el.oncontextmenu=v=>{
