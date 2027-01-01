@@ -8486,9 +8486,10 @@ body.in-notes .quickbar{display:none}
   const view=document.createElement('div'); view.className='view'; view.id='view-home';
   view.innerHTML=`<div class="hw"><h1 id="h-date"></h1>
    <div class="hc"><h3>Today</h3><div id="h-rem"></div></div>
-   <div class="hc"><h3>Focus <span><button class="btn" id="h-key">AI key</button> <button class="btn" id="h-go">Plan my day</button></span></h3><div class="out" id="h-focus"></div></div>
-   <div class="hc"><h3>Ask your AI</h3><input type="text" id="h-q" placeholder="Ask and press Enter…"/><label><input type="checkbox" id="h-note"/> include my last opened note</label><div class="out" id="h-ans"></div></div>
-   <div class="hc"><h3>News</h3><div id="h-news">Loading…</div></div></div>`;
+   <div class="hc"><h3>Assistant <span><button class="btn" id="h-key">AI key</button> <button class="btn" id="h-go">Plan my day</button></span></h3><div class="out" id="h-focus"></div><input type="text" id="h-q" placeholder="Ask a question and press Enter"/><label><input type="checkbox" id="h-note"/> Include my last opened note</label><div class="out" id="h-ans"></div></div>
+   <div class="h-sec"><h2>News</h2><div class="seg"><button data-m="topics">Today</button><button data-m="week">This week</button></div></div>
+   <div class="hc sum"><h3>Summary <em>Written by AI from the headlines</em></h3><div id="h-sum" class="out"></div></div>
+   <div class="hc"><h3>Original headlines <em>From news sources</em></h3><div id="h-news">Loading…</div></div><div class="h-ver">Mind · version 11</div></div>`;
   document.querySelector('.content').appendChild(view);
   const $=id=>document.getElementById(id);
 
@@ -8557,15 +8558,14 @@ body.in-notes .quickbar{display:none}
 
   let mode='topics';
   async function news(){
-    const box=$('h-news');
-    box.innerHTML='<div class="seg"><button class="btn" data-m="topics">Today</button><button class="btn" data-m="week">This week</button></div><div id="h-sum" class="out"></div><div id="h-list">Loading…</div>';
-    box.querySelectorAll('[data-m]').forEach(x=>{ x.classList.toggle('on',x.dataset.m===mode); x.onclick=()=>{ mode=x.dataset.m; news(); }; });
-    const list=box.querySelector('#h-list'), sum=box.querySelector('#h-sum'), m=mode;
+    view.querySelectorAll('.seg button').forEach(x=>{ x.classList.toggle('on',x.dataset.m===mode); x.onclick=()=>{ mode=x.dataset.m; news(); }; });
+    const list=$('h-news'), sum=$('h-sum'), m=mode;
+    sum.textContent=''; list.textContent='Loading…';
     try{
       const d=await (await fetch(NEWS+'?t='+Date.now())).json();
       const topics=d[m];
       if(!topics){ list.textContent='Weekly news needs the new news.yml. Update it and run it once.'; return; }
-      list.innerHTML=Object.entries(topics).map(([t,items])=>'<b>'+esc(t)+'</b><ul>'+items.filter(i=>/^https?:/.test(i.link)).map(i=>`<li><a target="_blank" rel="noopener" href="${esc(i.link).replace(/"/g,'&quot;')}">${esc(i.title)}</a>${i.date?'<small> · '+esc(i.date.slice(5,16))+'</small>':''}</li>`).join('')+'</ul>').join('')+'<small>Updated '+esc(new Date(d.at).toLocaleString())+'</small>';
+      list.innerHTML=Object.entries(topics).map(([t,items])=>'<h4>'+esc(t)+'</h4><ul>'+items.filter(i=>/^https?:/.test(i.link)).map(i=>`<li><a target="_blank" rel="noopener" href="${esc(i.link).replace(/"/g,'&quot;')}">${esc(i.title)}</a>${i.date?'<small>'+esc(i.date.slice(5,16))+'</small>':''}</li>`).join('')+'</ul>').join('')+'<small>Updated '+esc(new Date(d.at).toLocaleString())+'</small>';
       let c={}; try{ c=JSON.parse(localStorage.getItem('ai_news_'+m))||{}; }catch(e){}
       if(c.at===d.at){ sum.textContent=c.a; return; }
       if(!localStorage.getItem('ai_key')){ sum.textContent='Add your AI key to get a summary.'; return; }
@@ -8979,6 +8979,32 @@ window.alert=msg=>{ document.getElementById('toast')?.remove(); const t=document
   };
   renderTopics();
   if(_focusNoteId) stamp(_focusNoteId);
+})();
+</script>
+<style>
+#view-home{padding:32px 20px 60px}
+#view-home .hw{display:flex;flex-direction:column;gap:14px;max-width:720px;margin:0 auto;flex-shrink:0}
+#view-home h1{margin:0 0 10px}
+#view-home .hc{flex-shrink:0;border-radius:18px;padding:20px 22px;font-size:15px}
+#view-home .hc h3{font-size:17px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center}
+#view-home h3 em{font:normal 12px var(--ui);color:#8e8e93}
+.h-sec{display:flex;justify-content:space-between;align-items:center;margin-top:18px}.h-sec h2{font-size:24px;color:#f5f5f7}
+.seg{display:flex;background:#1c1c1e;border-radius:10px;padding:3px;margin:0}
+.seg button{border:0;background:none;color:#98989d;border-radius:8px;padding:6px 16px;cursor:pointer}.seg button.on{background:#48484a;color:#fff}
+#view-home .hc.sum{background:#0d1f33;border:1px solid #17406b}
+#h-sum:not(:empty){border:0;padding:0;margin:0;line-height:1.7}
+#h-focus{margin:0 0 14px}
+#h-news h4{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#0a84ff;margin:18px 0 2px}#h-news h4:first-child{margin-top:0}
+#h-news li{display:flex;gap:14px;justify-content:space-between;line-height:1.45}#h-news li small{white-space:nowrap}
+#h-news ul{margin:0}
+.h-ver{text-align:center;color:#48484a;font-size:11px}
+body.on-home .quickbar{display:none}
+</style>
+<script>
+(function(){
+  const prev=show;
+  window.show=v=>{ document.body.classList.toggle('on-home',v==='home'); prev(v); };
+  document.body.classList.toggle('on-home',curView==='home');
 })();
 </script>
 </body>
