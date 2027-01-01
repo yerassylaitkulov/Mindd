@@ -8507,10 +8507,13 @@ body.in-notes .quickbar{display:none}
     return Object.entries(out).filter(([,v])=>v.length).map(([k,v])=>k+':\n- '+v.join('\n- ')).join('\n\n');
   }
 
+  function keyState(){ const b=document.getElementById('h-key'); if(b) b.textContent=localStorage.getItem('ai_key')?'Key saved ✓':'Add AI key'; }
   function askKey(){
-    const k=prompt('Paste your Gemini API key (kept only in this browser). Leave empty to remove it.');
-    if(k===null) return;
-    k.trim()?localStorage.setItem('ai_key',k.trim()):localStorage.removeItem('ai_key');
+    const has=!!localStorage.getItem('ai_key');
+    const k=(prompt(has?'A key is already saved. Paste a new one to replace it, type remove to delete it, or press Cancel to keep it.':'Paste your Gemini API key (kept only in this browser).')||'').trim();
+    if(k.toLowerCase()==='remove') localStorage.removeItem('ai_key');
+    else if(k) localStorage.setItem('ai_key',k);
+    keyState();
   }
   async function ai(text,el){
     if(!localStorage.getItem('ai_key')) askKey();
@@ -8535,6 +8538,7 @@ body.in-notes .quickbar{display:none}
   const context=()=>'Date: '+today()+'\n'+(reminders()||'Nothing scheduled.');
 
   $('h-key').onclick=askKey;
+  keyState();
   $('h-go').onclick=async()=>{
     const a=await ai('You are my personal assistant. From this data pick my 3 most important things today, one short line each. Do not invent anything.\n\n'+context(),$('h-focus'));
     if(a) localStorage.setItem('ai_focus',JSON.stringify({d:today(),a}));
