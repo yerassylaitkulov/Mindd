@@ -17,12 +17,14 @@ jobs:
           import xml.etree.ElementTree as ET
           TOPICS = {"Movie industry": "film industry", "AI": "artificial intelligence",
                     "Literature": "literature books authors", "Education": "education schools teaching"}
-          out = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "topics": {}}
-          for name, q in TOPICS.items():
-              url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=" + urllib.parse.quote(q + " when:2d")
-              xml = urllib.request.urlopen(url, timeout=30).read()
-              out["topics"][name] = [{"title": i.findtext("title"), "link": i.findtext("link")}
-                                     for i in ET.fromstring(xml).findall(".//item")[:4]]
+          out = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+          for key, window in (("topics", "1d"), ("week", "7d")):
+              out[key] = {}
+              for name, q in TOPICS.items():
+                  url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=" + urllib.parse.quote(q + " when:" + window)
+                  xml = urllib.request.urlopen(url, timeout=30).read()
+                  out[key][name] = [{"title": i.findtext("title"), "link": i.findtext("link"), "date": i.findtext("pubDate")}
+                                    for i in ET.fromstring(xml).findall(".//item")[:4]]
           json.dump(out, open("news.json", "w"), ensure_ascii=False, indent=1)
           PY
       - name: Save
