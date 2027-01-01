@@ -2172,7 +2172,7 @@ function renderWeek(){
       ${hpx>calSlotH?`<div class="cal-evt-time">${fmtTime(evt.start)}${evt.end?' – '+fmtTime(evt.end):''}</div>`:''}
       </div>`;
     });
-    notes.filter(n=>n.dateKey===dk2).forEach((n,ni)=>{
+    notes.filter(n=>n.calDate===dk2).forEach((n,ni)=>{
       const col=getColor('blue');
       evtHtml+=`<div class="cal-evt" style="top:${ni*(calSlotH+2)}px;height:${calSlotH}px;background:${col.bg};border-left-color:${col.border};color:${col.text}"
         onclick="event.stopPropagation();show('notes')"
@@ -2593,7 +2593,7 @@ function renderMonth(){
     const isT=dk2===today,isSel=dk2===selDate;
     const evts=(calEvts[dk2]||[]).map((e,i)=>({...e,idx:i,dk:dk2}));
     const rec=(recurMap[dk2]||[]).map(e=>({...e,idx:e._oIdx,dk:e._oDk,isRecur:true}));
-    const nts=notes.filter(n=>n.dateKey===dk2).map(n=>({title:n.title||'(note)',color:'blue',isNote:true,nid:n.id}));
+    const nts=notes.filter(n=>n.calDate===dk2).map(n=>({title:n.title||'(note)',color:'blue',isNote:true,nid:n.id}));
     const all=[...evts,...rec,...nts];const shown=all.slice(0,3),ov=all.length-3;
     cells+=`<div class="cal-cell ${isOther?'other-month':''} ${isT?'is-today':''} ${isSel?'is-sel':''}"
       onclick="selDate='${dk2}';renderCal()"
@@ -3042,7 +3042,7 @@ function showDayCtx(e,dk){
 function showNoteCtx(e,nid){
   closeAllCal();
   spawnCtx(e,[
-    {icon:'📝',label:'Open note',action:()=>show('notes')},
+    {icon:'📝',label:'Open note',action:()=>{show('notes');editNoteFocus(Number(nid))}},{icon:'',label:'Remove from calendar',action:()=>{const n=notes.find(x=>x.id===Number(nid));if(n){delete n.calDate;save();renderCalInPlace()}}},
     {icon:'🗑',label:'Delete note',danger:true,action:()=>{notes=notes.filter(n=>n.id!==nid);save();renderNotes();renderTopics();updateCounts();renderCalInPlace();}},
   ]);
 }
@@ -8218,7 +8218,7 @@ gcalInit();
         date:when.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}),
         dateKey:dkey(when), vault:path, vaultMod:f.lastModified
       };
-      if(i>=0){ next[i]=note; updated++; } else { next.push(note); added++; }
+      if(i>=0){ next[i]={...note,pinned:next[i].pinned,calDate:next[i].calDate}; updated++; } else { next.push(note); added++; }
     }
     notes=next;
     try{ save(); }
@@ -8273,13 +8273,15 @@ body.in-notes .quickbar{display:none}
     const q=search.value.toLowerCase().trim();
     const hit=n=>!q||(n.title+' '+txt(n.body)).toLowerCase().includes(q);
     const sorted=notes.filter(hit).sort(window.treeSort||((a,b)=>(a.title||'').localeCompare(b.title||'')));
+    const pins=sorted.filter(n=>n.pinned), rest=sorted.filter(n=>!n.pinned);
     const list=document.getElementById('topic-list');
     list.innerHTML=topics.filter(t=>t!=='Obsidian'&&(notes.some(n=>n.topic===t)||!['Thoughts','Learning','Work','Personal','Goals'].includes(t))).sort((a,b)=>a.localeCompare(b,'en')).map(t=>{
-      const kids=sorted.filter(n=>n.topic===t);
+      const kids=rest.filter(n=>n.topic===t);
       if(q&&!kids.length) return '';
       const o=q||open.has(t);
       return `<div class="tfold tpic-f tpic" data-k="${esc(t)}" style="justify-content:flex-start"><i>${o?'⌄':'›'}</i><span>${esc(t)}</span></div>`+(o?`<div class="tkids">${kids.map(file).join('')}</div>`:'');
-    }).join('')+sorted.filter(n=>!topics.includes(n.topic)||n.topic==='Obsidian').map(file).join('');
+    }).join('')+rest.filter(n=>!topics.includes(n.topic)||n.topic==='Obsidian').map(file).join('');
+    if(pins.length) list.innerHTML='<div class="pin-h">Pinned</div>'+pins.map(file).join('')+'<div class="pin-h">Files</div>'+list.innerHTML;
     list.querySelectorAll('.tfold').forEach(el=>{
       const k=el.dataset.k;
       el.onclick=()=>{ open.has(k)?open.delete(k):open.add(k); renderTopics(); };
@@ -8288,7 +8290,7 @@ body.in-notes .quickbar{display:none}
     list.querySelectorAll('.tfile').forEach(el=>{
       const id=Number(el.dataset.id);
       el.onclick=()=>editNoteFocus(id);
-      el.oncontextmenu=e=>{ e.preventDefault(); if(_focusOverlay) exitFocusMode(); delNote(id); };
+      el.oncontextmenu=e=>{ e.preventDefault(); noteMenu(e,id); };
     });
     document.getElementById('f-topic').innerHTML='<option value="">No topic</option>'+topics.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
   };
@@ -8496,6 +8498,7 @@ body.in-notes .quickbar{display:none}
       const on=dk===t ? !(e.exceptions||[]).includes(t) : getRecurDates(e,dk,[new Date(t+'T12:00:00')]).length;
       if(on) out['Schedule'].push((e.start?e.start+' ':'')+e.title);
     }));
+    notes.filter(n=>n.calDate===t).forEach(n=>out['Schedule'].push(n.title||'(note)'));
     out['Schedule'].sort();
     if(!workData) workLoad();
     workData.students.filter(s=>!s.archived).forEach(s=>{
@@ -8552,11 +8555,24 @@ body.in-notes .quickbar{display:none}
     ai(context()+extra+'\n\nAnswer plainly and briefly: '+e.target.value,$('h-ans'));
   };
 
+  let mode='topics';
   async function news(){
+    const box=$('h-news');
+    box.innerHTML='<div class="seg"><button class="btn" data-m="topics">Today</button><button class="btn" data-m="week">This week</button></div><div id="h-sum" class="out"></div><div id="h-list">Loading…</div>';
+    box.querySelectorAll('[data-m]').forEach(x=>{ x.classList.toggle('on',x.dataset.m===mode); x.onclick=()=>{ mode=x.dataset.m; news(); }; });
+    const list=box.querySelector('#h-list'), sum=box.querySelector('#h-sum'), m=mode;
     try{
       const d=await (await fetch(NEWS+'?t='+Date.now())).json();
-      $('h-news').innerHTML=Object.entries(d.topics).map(([t,items])=>'<b>'+esc(t)+'</b><ul>'+items.filter(i=>/^https?:/.test(i.link)).map(i=>`<li><a target="_blank" rel="noopener" href="${esc(i.link).replace(/"/g,'&quot;')}">${esc(i.title)}</a></li>`).join('')+'</ul>').join('')+'<small>Updated '+esc(new Date(d.at).toLocaleString())+'</small>';
-    }catch(e){ $('h-news').textContent='No news yet. Add the news.yml file and run it once.'; }
+      const topics=d[m];
+      if(!topics){ list.textContent='Weekly news needs the new news.yml. Update it and run it once.'; return; }
+      list.innerHTML=Object.entries(topics).map(([t,items])=>'<b>'+esc(t)+'</b><ul>'+items.filter(i=>/^https?:/.test(i.link)).map(i=>`<li><a target="_blank" rel="noopener" href="${esc(i.link).replace(/"/g,'&quot;')}">${esc(i.title)}</a>${i.date?'<small> · '+esc(i.date.slice(5,16))+'</small>':''}</li>`).join('')+'</ul>').join('')+'<small>Updated '+esc(new Date(d.at).toLocaleString())+'</small>';
+      let c={}; try{ c=JSON.parse(localStorage.getItem('ai_news_'+m))||{}; }catch(e){}
+      if(c.at===d.at){ sum.textContent=c.a; return; }
+      if(!localStorage.getItem('ai_key')){ sum.textContent='Add your AI key to get a summary.'; return; }
+      const heads=Object.entries(topics).map(([t,items])=>t+':\n'+items.map(i=>'- '+i.title).join('\n')).join('\n');
+      const a=await ai('Summarize these news headlines in Simplified Technical English (ASD-STE100 style): short sentences of 20 words or fewer, active voice, simple tenses, common words, one idea in each sentence. Write each topic name, then 2 or 3 sentences. Use only facts in the headlines.\n\n'+heads,sum);
+      if(a) localStorage.setItem('ai_news_'+m,JSON.stringify({at:d.at,a}));
+    }catch(e){ list.textContent='No news yet. Add the news.yml file and run it once.'; }
   }
   function render(){
     $('h-date').textContent=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
@@ -8688,7 +8704,7 @@ body.in-notes .quickbar{display:none}
 // ── GOAL MAP (saved under mind_, so backups include it) ──
 (function(){
   let m; try{ m=JSON.parse(localStorage.getItem('mind_map')); }catch(e){}
-  m=m||{nodes:[{id:1,t:'goal',x:300,y:40,text:'My goal'},{id:2,t:'step',x:300,y:170,text:'First small step'},{id:3,t:'if',x:300,y:300,text:'Did it work?'}],edges:[{a:1,b:2},{a:2,b:3}]};
+  m=m||{nodes:[{id:1,t:'goal',x:300,y:40,text:'My goal'},{id:2,t:'step',x:300,y:220,text:'First small step'},{id:3,t:'if',x:300,y:300,text:'Did it work?'}],edges:[{a:1,b:2},{a:2,b:3}]};
   let sel=null, linking=false, z=1, ox=20, oy=20;
   const save=()=>{ localStorage.setItem('mind_map',JSON.stringify(m)); pulse(); };
   const tab=document.createElement('button');
@@ -8756,7 +8772,7 @@ body.in-notes .quickbar{display:none}
     const svg=mc.querySelector('svg');
     svg.innerHTML='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8e8e93"/></marker></defs>'+
       m.edges.map((e,i)=>{
-        const A=by(e.a), B=by(e.b), wa=A.w||170, ha=A.h||64, wb=B.w||170, hb=B.h||64, x=A.x+wa/2, y=A.y+ha/2, dx=B.x+wb/2-x, dy=B.y+hb/2-y;
+        const A=by(e.a), B=by(e.b), wa=A.w||220, ha=A.h||84, wb=B.w||220, hb=B.h||84, x=A.x+wa/2, y=A.y+ha/2, dx=B.x+wb/2-x, dy=B.y+hb/2-y;
         const k=Math.min(wa/2/(Math.abs(dx)||1),ha/2/(Math.abs(dy)||1),.5), k2=Math.min(wb/2/(Math.abs(dx)||1),hb/2/(Math.abs(dy)||1),.5);
         const pts=`x1="${x+dx*k}" y1="${y+dy*k}" x2="${x+dx*(1-k2)}" y2="${y+dy*(1-k2)}"`;
         return `<g data-e="${i}"><line ${pts} stroke="#8e8e93" stroke-width="1.6" stroke-dasharray="${e.dash?'6 5':''}" marker-end="url(#ah)"/><line ${pts} stroke="transparent" stroke-width="14"/><text x="${x+dx/2+6}" y="${y+dy/2}" fill="#ff9f0a" font-size="13" style="cursor:pointer">${esc(e.label||'')}</text></g>`;
@@ -8802,16 +8818,21 @@ body.in-notes .quickbar{display:none}
     m.nodes.forEach(n=>{
       const el=document.createElement('div');
       el.className='mn '+n.t+(n.done?' done':'')+(n.shape?' s-'+n.shape:''); el.dataset.id=n.id; el.textContent=n.text;
-      const place=()=>{ el.style.left=n.x+'px'; el.style.top=n.y+'px'; el.style.width=(n.w||170)+'px'; el.style.height=(n.h||64)+'px'; if(n.color&&!n.done){ el.style.borderColor=n.color; el.style.background=n.color+'26'; } };
+      const place=()=>{ el.style.left=n.x+'px'; el.style.top=n.y+'px'; el.style.width=(n.w||220)+'px'; el.style.height=(n.h||84)+'px'; if(n.color&&!n.done){ el.style.borderColor=n.color; el.style.background=n.color+'26'; } };
       place();
       el.onpointerdown=e=>{
         if(el.isContentEditable||e.button) return;
         document.activeElement?.blur();
-        const sx=e.clientX, sy=e.clientY, x0=n.x, y0=n.y; let moved=false;
+        const sx=e.clientX, sy=e.clientY; let moved=false;
+        const ids=new Set([n.id]);
+        if(!e.shiftKey) for(const id of ids) m.edges.forEach(g=>{ if(g.a===id&&m.nodes.find(x=>x.id===g.b)?.t!=='goal') ids.add(g.b); });
+        const group=m.nodes.filter(x=>ids.has(x.id)).map(x=>({x,x0:x.x,y0:x.y,el:mc.querySelector('[data-id="'+x.id+'"]')}));
         el.setPointerCapture(e.pointerId);
         el.onpointermove=v=>{
           if(!moved&&Math.hypot(v.clientX-sx,v.clientY-sy)<4) return;
-          moved=true; n.x=x0+(v.clientX-sx)/z; n.y=y0+(v.clientY-sy)/z; place(); arrows();
+          moved=true;
+          group.forEach(o=>{ o.x.x=o.x0+(v.clientX-sx)/z; o.x.y=o.y0+(v.clientY-sy)/z; o.el.style.left=o.x.x+'px'; o.el.style.top=o.x.y+'px'; });
+          arrows();
         };
         el.onpointerup=()=>{ el.onpointermove=el.onpointerup=null; moved?save():pick(n); };
       };
@@ -8823,8 +8844,8 @@ body.in-notes .quickbar{display:none}
         const shape=(name,id,w,h)=>['Shape: '+name,set(()=>{ n.shape=id; n.w=w; n.h=h; })];
         menu(v,[['Edit text',()=>edit(el,n)],['Connect to…',()=>{ linking=true; mark(); }],
           [n.done?'Mark not done':'Mark done',set(()=>n.done=!n.done)],null,
-          shape('Rounded','round',170,64),shape('Rectangle','rect',170,64),shape('Pill','pill',190,60),shape('Circle','circle',120,120),shape('Diamond','diamond',170,110),null,
-          ['Bigger',set(()=>{ n.w=(n.w||170)*1.2; n.h=(n.h||64)*1.2; })],['Smaller',set(()=>{ n.w=Math.max(80,(n.w||170)/1.2); n.h=Math.max(40,(n.h||64)/1.2); })],
+          shape('Rounded','round',220,84),shape('Rectangle','rect',220,84),shape('Pill','pill',190,60),shape('Circle','circle',120,120),shape('Diamond','diamond',220,110),null,
+          ['Bigger',set(()=>{ n.w=(n.w||220)*1.2; n.h=(n.h||84)*1.2; })],['Smaller',set(()=>{ n.w=Math.max(80,(n.w||220)/1.2); n.h=Math.max(40,(n.h||84)/1.2); })],
           ['Duplicate',set(()=>{ const c={...n,id:Date.now(),x:n.x+30,y:n.y+30}; m.nodes.push(c); sel=c.id; })],
           ['Delete',set(()=>{ m.nodes=m.nodes.filter(x=>x!==n); m.edges=m.edges.filter(e=>e.a!==n.id&&e.b!==n.id); sel=null; })]],
           c=>set(()=>n.color=c)());
@@ -8843,7 +8864,7 @@ body.in-notes .quickbar{display:none}
     else if(a==='del'){ if(!n) return; m.nodes=m.nodes.filter(x=>x!==n); m.edges=m.edges.filter(e=>e.a!==n.id&&e.b!==n.id); sel=null; }
     else{
       const id=Date.now(), k=m.nodes.length%5*18;
-      const node={id,t:a,text:a==='if'?'Question?':a==='goal'?'New goal':'New step',x:(cx-ox)/z-85+k,y:(cy-oy)/z-32+k};
+      const node={id,t:a,text:a==='if'?'Question?':a==='goal'?'New goal':'New step',x:(cx-ox)/z-110+k,y:(cy-oy)/z-42+k};
       m.nodes.push(node); sel=id; save(); draw();
       return edit(mc.querySelector('[data-id="'+id+'"]'),node);
     }
@@ -8914,6 +8935,50 @@ window.alert=msg=>{ document.getElementById('toast')?.remove(); const t=document
   const dark=applyDark;
   window.applyDark=on=>{ dark(on); document.documentElement.classList.toggle('lt',!on); };
   document.documentElement.classList.toggle('lt',cfg.dark===false);
+})();
+</script>
+<style>
+.mn{font-size:17px!important}.mn.goal{font-size:19px!important}
+.pin-h{font-size:11px;color:var(--muted);padding:6px 16px 2px}
+.ndate{position:absolute;top:8px;right:18px;font-size:12px;color:var(--subtle)}
+.seg{display:flex;gap:6px;margin-bottom:8px}.hc .seg .btn.on{background:#0a84ff;color:#fff}
+#h-sum:not(:empty){padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #2c2c2e}
+</style>
+<script>
+// ── NOTE MENU AND NOTE DATE ──
+(function(){
+  const open=editNoteFocus;
+  function stamp(id){
+    const n=notes.find(x=>x.id===id), o=document.getElementById('note-focus-overlay');
+    if(!n||!o) return;
+    o.querySelector('.ndate')?.remove();
+    const d=document.createElement('div'); d.className='ndate';
+    d.textContent=(n.date||'')+(n.calDate?' · in calendar '+n.calDate:'');
+    o.appendChild(d);
+  }
+  window.editNoteFocus=id=>{ open(id); stamp(id); };
+  const refresh=()=>{ save(); renderTopics(); updateCounts(); if(_focusNoteId) stamp(_focusNoteId); };
+  window.noteMenu=(e,id)=>{
+    const n=notes.find(x=>x.id===id); if(!n) return;
+    const at={clientX:e.clientX,clientY:e.clientY};
+    const item=(label,action)=>({icon:'',label,action});
+    const close=()=>{ const was=_focusNoteId===id; if(was) exitFocusMode(); return was; };
+    spawnCtx(at,[
+      item('Open',()=>editNoteFocus(id)),
+      item(n.pinned?'Unpin':'Pin to top',()=>{ n.pinned=!n.pinned; refresh(); }),
+      item('Rename',async()=>{ const t=(await mindAsk('New name:',n.title)||'').trim(); if(!t) return; const was=close(); const cur=notes.find(x=>x.id===id); cur.title=t; cur.mod=Date.now(); refresh(); if(was) editNoteFocus(id); }),
+      item('Duplicate',()=>{ if(_focusOverlay) exitFocusMode(); const src=notes.find(x=>x.id===id), c={...src,id:Date.now(),title:src.title+' copy',pinned:false}; delete c.vault; delete c.vaultMod; delete c.calDate; notes.unshift(c); refresh(); editNoteFocus(c.id); }),
+      item('Move to folder…',()=>spawnCtx(at,[['','(no folder)'],...topics.map(t=>[t,t])].map(([v,l])=>item(l,()=>{ n.topic=v; const f=document.getElementById('nf-topic'); if(f&&_focusNoteId===id) f.value=v; if(v) window.treeOpen.add(v); refresh(); })))),
+      item('Copy text',()=>navigator.clipboard.writeText(txt(n.body.replace(/<br>/g,'\n')))),
+      {sep:true},
+      item(n.calDate?'Change calendar date':'Add to calendar',async()=>{ const d=(await mindAsk('Date (YYYY-MM-DD):',n.calDate||new Date().toLocaleDateString('en-CA'))||'').trim(); if(!d) return; if(!/^\d{4}-\d\d-\d\d$/.test(d)||isNaN(Date.parse(d))) return alert('Use a date such as 2027-01-15.'); n.calDate=d; refresh(); alert('Added to calendar on '+d); }),
+      ...(n.calDate?[item('Remove from calendar',()=>{ delete n.calDate; refresh(); })]:[]),
+      {sep:true},
+      {icon:'',label:'Delete',danger:true,action:()=>{ close(); delNote(id); }}
+    ]);
+  };
+  renderTopics();
+  if(_focusNoteId) stamp(_focusNoteId);
 })();
 </script>
 </body>
