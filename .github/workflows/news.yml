@@ -15,8 +15,8 @@ jobs:
           python3 - <<'PY'
           import json, datetime, urllib.request, urllib.parse
           import xml.etree.ElementTree as ET
-          TOPICS = {"Kazakhstan": "Kazakhstan", "Technology": "technology AI",
-                    "English teaching": "English language teaching", "Markets": "stock markets"}
+          TOPICS = {"Movie industry": "film industry", "AI": "artificial intelligence",
+                    "Literature": "literature books authors", "Education": "education schools teaching"}
           out = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "topics": {}}
           for name, q in TOPICS.items():
               url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=" + urllib.parse.quote(q + " when:2d")
