@@ -8687,40 +8687,81 @@ body.in-notes .quickbar{display:none}
 // ── GOAL MAP (saved under mind_, so backups include it) ──
 (function(){
   let m; try{ m=JSON.parse(localStorage.getItem('mind_map')); }catch(e){}
-  m=m||{nodes:[{id:1,t:'goal',x:300,y:40,text:'My goal'},{id:2,t:'step',x:300,y:170,text:'First small step'},{id:3,t:'if',x:300,y:300,text:'Did it work?'}],
-        edges:[{a:1,b:2},{a:2,b:3}]};
-  let sel=null, linking=false;
+  m=m||{nodes:[{id:1,t:'goal',x:300,y:40,text:'My goal'},{id:2,t:'step',x:300,y:170,text:'First small step'},{id:3,t:'if',x:300,y:300,text:'Did it work?'}],edges:[{a:1,b:2},{a:2,b:3}]};
+  let sel=null, linking=false, z=1, ox=20, oy=20;
   const save=()=>{ localStorage.setItem('mind_map',JSON.stringify(m)); pulse(); };
   const tab=document.createElement('button');
   tab.className='tab'; tab.id='tab-map'; tab.textContent='Map'; tab.onclick=()=>show('map');
   document.getElementById('tab-graph').before(tab);
   const view=document.createElement('div'); view.className='view'; view.id='view-map';
-  view.innerHTML='<div class="mbar"><button data-a="goal">+ Goal</button><button data-a="step">+ Step</button><button data-a="if">+ If…?</button><button data-a="link">Connect</button><button data-a="done">Done ✓</button><button data-a="del">Delete</button><span>Drag to move · double-click to edit · click an arrow label to remove it</span></div><div class="mscroll"><div id="mc"></div></div>';
+  view.innerHTML='<div class="mbar"><button data-a="goal">+ Goal</button><button data-a="step">+ Step</button><button data-a="if">+ If…?</button><button data-a="link">Connect</button><button data-a="done">Done ✓</button><button data-a="del">Delete</button><button data-a="out">−</button><button data-a="fit">100%</button><button data-a="in">+</button><span></span></div><div class="mscroll"><div id="mc"></div></div>';
   document.querySelector('.content').appendChild(view);
-  const mc=document.getElementById('mc'), linkBtn=view.querySelector('[data-a="link"]');
+  const mc=document.getElementById('mc'), sc=view.querySelector('.mscroll');
+  const q=a=>view.querySelector('[data-a="'+a+'"]');
+  const HINT='Double-click to type · scroll to zoom · drag background to move · right-click an arrow to remove it';
+  const hint=t=>view.querySelector('.mbar span').textContent=t||HINT;
+
+  function view_(){ mc.style.transform=`translate(${ox}px,${oy}px) scale(${z})`; q('fit').textContent=Math.round(z*100)+'%'; }
+  function zoom(f,cx,cy){
+    const nz=Math.max(.25,Math.min(2.5,z*f));
+    ox=cx-(cx-ox)*nz/z; oy=cy-(cy-oy)*nz/z; z=nz; view_();
+  }
+  sc.addEventListener('wheel',e=>{
+    e.preventDefault();
+    const r=sc.getBoundingClientRect();
+    zoom(Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)),e.clientX-r.left,e.clientY-r.top);
+  },{passive:false});
+  sc.onpointerdown=e=>{
+    if(e.button||e.target.closest('.mn,g')) return;
+    document.activeElement?.blur();
+    const sx=e.clientX-ox, sy=e.clientY-oy;
+    sel=null; linking=false; mark(); sc.setPointerCapture(e.pointerId);
+    sc.onpointermove=v=>{ ox=v.clientX-sx; oy=v.clientY-sy; view_(); };
+    sc.onpointerup=()=>sc.onpointermove=sc.onpointerup=null;
+  };
 
   function arrows(){
     const by=id=>m.nodes.find(n=>n.id===id);
-    mc.querySelector('svg').innerHTML='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8e8e93"/></marker></defs>'+
+    const svg=mc.querySelector('svg');
+    svg.innerHTML='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8e8e93"/></marker></defs>'+
       m.edges.map((e,i)=>{
-        const a=by(e.a), b=by(e.b), x=a.x+85, y=a.y+32, dx=b.x-a.x, dy=b.y-a.y;
+        const A=by(e.a), B=by(e.b), x=A.x+85, y=A.y+32, dx=B.x-A.x, dy=B.y-A.y;
         const k=Math.min(85/(Math.abs(dx)||1),32/(Math.abs(dy)||1),.5);
-        return `<line x1="${x+dx*k}" y1="${y+dy*k}" x2="${x+dx*(1-k)}" y2="${y+dy*(1-k)}" stroke="#8e8e93" stroke-width="1.6" marker-end="url(#ah)"/><text data-e="${i}" x="${x+dx/2+6}" y="${y+dy/2}" fill="#ff9f0a" font-size="13" style="cursor:pointer">${esc(e.label||'•')}</text>`;
+        const pts=`x1="${x+dx*k}" y1="${y+dy*k}" x2="${x+dx*(1-k)}" y2="${y+dy*(1-k)}"`;
+        return `<g data-e="${i}"><line ${pts} stroke="#8e8e93" stroke-width="1.6" marker-end="url(#ah)"/><line ${pts} stroke="transparent" stroke-width="14"/><text x="${x+dx/2+6}" y="${y+dy/2}" fill="#ff9f0a" font-size="13" style="cursor:pointer">${esc(e.label||'')}</text></g>`;
       }).join('');
-    mc.querySelectorAll('[data-e]').forEach(t=>t.onclick=()=>{ if(confirm('Remove this arrow?')){ m.edges.splice(Number(t.dataset.e),1); save(); arrows(); } });
+    svg.querySelectorAll('[data-e]').forEach(g=>{
+      const e=m.edges[Number(g.dataset.e)];
+      g.oncontextmenu=v=>{ v.preventDefault(); m.edges.splice(m.edges.indexOf(e),1); save(); arrows(); };
+      g.querySelector('text').onclick=()=>{ e.label=e.label==='Yes'?'No':'Yes'; save(); arrows(); };
+    });
   }
   function mark(){
     mc.querySelectorAll('.mn').forEach(el=>el.classList.toggle('sel',Number(el.dataset.id)===sel));
-    linkBtn.classList.toggle('on',linking);
+    q('link').classList.toggle('on',linking);
+    hint(linking?'Now click the box the arrow should point to':'');
   }
   function pick(n){
     if(linking&&sel&&sel!==n.id){
       const from=m.nodes.find(x=>x.id===sel);
-      const label=from.t==='if'?(prompt('Label for this arrow:','Yes')||''):'';
+      const label=from.t==='if'?(m.edges.some(e=>e.a===sel&&e.label==='Yes')?'No':'Yes'):'';
       if(!m.edges.some(e=>e.a===sel&&e.b===n.id)) m.edges.push({a:sel,b:n.id,label});
       linking=false; save(); arrows();
     }
     sel=n.id; mark();
+  }
+  function edit(el,n){
+    el.contentEditable='true'; el.classList.add('typing'); el.focus();
+    getSelection().selectAllChildren(el);
+    el.onkeydown=e=>{
+      e.stopPropagation();
+      if(e.key==='Escape'){ el.textContent=n.text; el.blur(); }
+      if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); el.blur(); }
+    };
+    el.onblur=()=>{
+      n.text=el.innerText.trim()||n.text; el.textContent=n.text;
+      el.contentEditable='false'; el.classList.remove('typing'); save();
+    };
   }
   function draw(){
     mc.innerHTML='<svg></svg>';
@@ -8730,28 +8771,34 @@ body.in-notes .quickbar{display:none}
       const place=()=>{ el.style.left=n.x+'px'; el.style.top=n.y+'px'; };
       place();
       el.onpointerdown=e=>{
-        const sx=e.clientX-n.x, sy=e.clientY-n.y; let moved=false;
+        if(el.isContentEditable||e.button) return;
+        document.activeElement?.blur();
+        const sx=e.clientX, sy=e.clientY, x0=n.x, y0=n.y; let moved=false;
         el.setPointerCapture(e.pointerId);
         el.onpointermove=v=>{
-          const x=Math.max(0,Math.min(2030,v.clientX-sx)), y=Math.max(0,Math.min(1430,v.clientY-sy));
-          if(Math.abs(x-n.x)+Math.abs(y-n.y)>2||moved){ moved=true; n.x=x; n.y=y; place(); arrows(); }
+          if(!moved&&Math.hypot(v.clientX-sx,v.clientY-sy)<4) return;
+          moved=true; n.x=x0+(v.clientX-sx)/z; n.y=y0+(v.clientY-sy)/z; place(); arrows();
         };
         el.onpointerup=()=>{ el.onpointermove=el.onpointerup=null; moved?save():pick(n); };
       };
-      el.ondblclick=()=>{ const t=(prompt('Text:',n.text)||'').trim(); if(t){ n.text=t; el.textContent=t; save(); } };
+      el.ondblclick=()=>edit(el,n);
       mc.appendChild(el);
     });
-    arrows(); mark();
+    arrows(); mark(); view_();
   }
   view.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{
-    const a=b.dataset.a, n=m.nodes.find(x=>x.id===sel);
-    if(a==='link'){ linking=!linking&&!!n; if(!n) alert('Click the starting box first, then Connect, then the target box.'); return mark(); }
-    if(a==='done'){ if(n) n.done=!n.done; }
+    const a=b.dataset.a, n=m.nodes.find(x=>x.id===sel), cx=sc.clientWidth/2, cy=sc.clientHeight/2;
+    if(a==='in') return zoom(1.2,cx,cy);
+    if(a==='out') return zoom(1/1.2,cx,cy);
+    if(a==='fit') return zoom(1/z,cx,cy);
+    if(a==='link'){ linking=!linking&&!!n; mark(); if(!n) hint('First click the starting box, then Connect'); return; }
+    if(a==='done'){ if(!n) return; n.done=!n.done; }
     else if(a==='del'){ if(!n) return; m.nodes=m.nodes.filter(x=>x!==n); m.edges=m.edges.filter(e=>e.a!==n.id&&e.b!==n.id); sel=null; }
     else{
-      const text=(prompt(a==='if'?'Question:':'Name:')||'').trim(); if(!text) return;
-      const sc=view.querySelector('.mscroll'), id=Date.now();
-      m.nodes.push({id,t:a,text,x:Math.min(2030,sc.scrollLeft+60),y:Math.min(1430,sc.scrollTop+60)}); sel=id;
+      const id=Date.now(), k=m.nodes.length%5*18;
+      const node={id,t:a,text:a==='if'?'Question?':a==='goal'?'New goal':'New step',x:(cx-ox)/z-85+k,y:(cy-oy)/z-32+k};
+      m.nodes.push(node); sel=id; save(); draw();
+      return edit(mc.querySelector('[data-id="'+id+'"]'),node);
     }
     save(); draw();
   });
@@ -8759,5 +8806,6 @@ body.in-notes .quickbar{display:none}
   window.show=v=>{ prev(v); if(v==='map') draw(); };
 })();
 </script>
+<style>#view-map .mscroll{overflow:hidden;position:relative;cursor:grab;touch-action:none}#mc{transform-origin:0 0;width:1px;height:1px}#mc svg{overflow:visible;width:1px;height:1px}.mn.typing{cursor:text;user-select:text;outline:none;height:auto;min-height:64px;display:block;padding-top:20px}</style>
 </body>
 </html>
