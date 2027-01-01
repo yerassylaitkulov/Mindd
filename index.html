@@ -8616,5 +8616,59 @@ body.in-notes .quickbar{display:none}
   label(); polish();
 })();
 </script>
+<style>
+#tab-habits{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12.5l2.7 2.7L16 9.5'/%3E%3C/svg%3E")}
+#view-habits{background:#000;padding:40px 24px;font-family:-apple-system,"Segoe UI Variable Text","Segoe UI",sans-serif}
+.hbw{max-width:760px;width:100%;margin:0 auto}
+.hbw h1{font-size:34px;color:#f5f5f7;margin-bottom:18px}
+.hbr{display:flex;align-items:center;flex-wrap:wrap;gap:12px;background:#1c1c1e;border-radius:18px;padding:16px 20px;margin-bottom:10px}
+.hbn{flex:1;min-width:140px;color:#f5f5f7;cursor:pointer}.hbn small{display:block;color:#86868b}
+.hbd{display:flex;gap:8px}
+.hbd button{width:34px;height:34px;border-radius:50%;border:0;background:#2c2c2e;color:#86868b;cursor:pointer;font-size:12px}
+.hbd button.on{background:#30d158;color:#000;font-weight:700}
+.hbx{background:none;border:0;color:#666;cursor:pointer}
+#hb-new{width:100%;padding:14px 18px;border:0;border-radius:14px;background:#1c1c1e;color:#f5f5f7;outline:none;font:inherit}
+</style>
+<script>
+// ── HABITS (saved under mind_, so backups include them) ──
+(function(){
+  let habits=[]; try{ habits=JSON.parse(localStorage.getItem('mind_habits'))||[]; }catch(e){}
+  const key=d=>d.toLocaleDateString('en-CA');
+  const ago=i=>{ const d=new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()-i); return d; };
+  const tab=document.createElement('button');
+  tab.className='tab'; tab.id='tab-habits'; tab.textContent='Habits'; tab.onclick=()=>show('habits');
+  document.getElementById('tab-calendar').after(tab);
+  const view=document.createElement('div'); view.className='view'; view.id='view-habits';
+  view.innerHTML='<div class="hbw"><h1>Habits</h1><div id="hb-list"></div><input id="hb-new" placeholder="Add a habit and press Enter"/></div>';
+  document.querySelector('.content').appendChild(view);
+
+  function streak(h){
+    let i=h.done[key(ago(0))]?0:1, n=0;
+    while(h.done[key(ago(i++))]) n++;
+    return n;
+  }
+  function save(){ localStorage.setItem('mind_habits',JSON.stringify(habits)); pulse(); draw(); }
+  function draw(){
+    const list=document.getElementById('hb-list');
+    list.innerHTML=habits.map((h,i)=>`<div class="hbr" data-i="${i}">
+      <div class="hbn" title="Click to rename">${esc(h.name)}<small>${streak(h)} day streak</small></div>
+      <div class="hbd">${[6,5,4,3,2,1,0].map(a=>{ const d=ago(a), k=key(d);
+        return `<button data-k="${k}" title="${k}" class="${h.done[k]?'on':''}">${d.toLocaleDateString('en-GB',{weekday:'short'}).slice(0,2)}</button>`; }).join('')}</div>
+      <button class="hbx" title="Delete">✕</button></div>`).join('');
+    list.querySelectorAll('.hbr').forEach(row=>{
+      const i=Number(row.dataset.i), h=habits[i];
+      row.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ const k=b.dataset.k; h.done[k]?delete h.done[k]:h.done[k]=1; save(); });
+      row.querySelector('.hbn').onclick=()=>{ const n=(prompt('Rename habit:',h.name)||'').trim(); if(n){ h.name=n; save(); } };
+      row.querySelector('.hbx').onclick=()=>{ if(confirm('Delete "'+h.name+'" and its history?')){ habits.splice(i,1); save(); } };
+    });
+  }
+  document.getElementById('hb-new').onkeydown=e=>{
+    const n=e.target.value.trim();
+    if(e.key==='Enter'&&n){ habits.push({name:n,done:{}}); e.target.value=''; save(); }
+  };
+  const prev=show;
+  window.show=v=>{ prev(v); if(v==='habits') draw(); };
+})();
+</script>
 </body>
 </html>
