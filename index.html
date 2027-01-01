@@ -1614,8 +1614,8 @@ function topicPickSticker(topicName){
 
 function topicRemoveSticker(t){delete topicStickers[t];saveTopicStickers();renderTopics();}
 
-function topicDelete(t){
-  if(!confirm(`Delete topic "${t}"?\nNotes will become uncategorized.`))return;
+async function topicDelete(t){
+  if(!(await mindSure(`Delete topic "${t}"?\nNotes will become uncategorized.`)))return;
   topics=topics.filter(x=>x!==t);
   notes.forEach(n=>{if(n.topic===t)n.topic='';});
   if(activeTopic===t)activeTopic='';
@@ -1848,8 +1848,8 @@ function cardChg(id){
     save();
   },600);
 }
-function delNote(id){
-  if(!confirm('Delete this note?'))return;
+async function delNote(id){
+  if(!(await mindSure('Delete this note?')))return;
   if(id===pendingId){pendingId=null;clearForm()}
   notes=notes.filter(n=>n.id!==id);save();renderNotes();renderTopics();updateCounts();
 }
@@ -3160,8 +3160,8 @@ function addTopicS(){
   topics.push(val);save();inp.value='';renderTopicMgr();renderTopics();
   const fb=document.getElementById('topic-fb');fb.textContent=`"${val}" added`;setTimeout(()=>fb.textContent='',2000);
 }
-function delTopic(t){
-  if(!confirm(`Delete topic "${t}"?`))return;
+async function delTopic(t){
+  if(!(await mindSure(`Delete topic "${t}"?`)))return;
   topics=topics.filter(x=>x!==t);notes.forEach(n=>{if(n.topic===t)n.topic=''});
   save();renderTopicMgr();renderTopics();renderNotes();
 }
@@ -3197,8 +3197,8 @@ function importJSON(){
   }catch(e){fb.textContent='✕ Invalid JSON';fb.style.color='var(--red)'}
   setTimeout(()=>fb.textContent='',4000);
 }
-function deleteAll(){if(!confirm('Delete ALL notes?'))return;notes=[];save();renderNotes();renderTopics();updateCounts()}
-function resetAll(){if(!confirm('Reset everything?'))return;Object.values(SK).forEach(k=>localStorage.removeItem(k));location.reload()}
+async function deleteAll(){if(!(await mindSure('Delete ALL notes?')))return;notes=[];save();renderNotes();renderTopics();updateCounts()}
+async function resetAll(){if(!(await mindSure('Reset everything?')))return;Object.values(SK).forEach(k=>localStorage.removeItem(k));location.reload()}
 
 // ── LOAD SAVED CONFIG ──
 function loadCfg(){
@@ -4642,11 +4642,12 @@ function _pickColorCmd(cmd) {
   inp.click();
 }
 
-function _insertLink() {
-  const url = prompt('Enter URL:');
+async function _insertLink() {
+  const url = (await mindAsk('Enter URL:'));
   if (!url) return;
   _restoreEditorSel();
   document.execCommand('createLink', false, url);
+  _syncBody(); draftChanged();
 }
 
 function _currentLi() {
@@ -4667,7 +4668,7 @@ function _currentLi() {
 //   • Enter on empty LI at end → exit list (browser already does this in Chrome but not Safari)
 
 // ── NOTE INSERT FUNCTIONS ──
-function nstInsertTable(e) {
+async function nstInsertTable(e) {
   e.preventDefault();
   _hideSelToolbar();
   const body = document.getElementById('nf-body');
@@ -4678,8 +4679,8 @@ function nstInsertTable(e) {
     sel.removeAllRanges();
     sel.addRange(_savedEditorRange.cloneRange());
   }
-  const rows = parseInt(prompt('Rows:', '3') || '3');
-  const cols = parseInt(prompt('Columns:', '3') || '3');
+  const rows = parseInt((await mindAsk('Rows:', '3')) || '3');
+  const cols = parseInt((await mindAsk('Columns:', '3')) || '3');
   if (!rows || !cols || rows < 1 || cols < 1) return;
   const colW = Math.floor(100 / cols);
   const headerRow = '<tr>' + Array(cols).fill(0).map((_,i) =>
@@ -4704,24 +4705,24 @@ function nstInsertHr(e) {
   _syncBody(); draftChanged(); _hideSelToolbar();
 }
 
-function nstInsertLink(e) {
+async function nstInsertLink(e) {
   e.preventDefault();
   _hideSelToolbar();
   const body = document.getElementById('nf-body');
   if (!body) return;
   if (_savedEditorRange) { body.focus(); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(_savedEditorRange.cloneRange()); }
-  const url = prompt('Enter URL:');
+  const url = (await mindAsk('Enter URL:'));
   if (!url) return;
   document.execCommand('createLink', false, url);
   _syncBody(); draftChanged();
 }
 
-function nstInsertCallout(e) {
+async function nstInsertCallout(e) {
   e.preventDefault();
   const body = document.getElementById('nf-body');
   if (!body) return;
   if (_savedEditorRange) { body.focus(); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(_savedEditorRange.cloneRange()); }
-  const type = prompt('Callout type (info/warn/tip/quote):', 'info') || 'info';
+  const type = (await mindAsk('Callout type (info/warn/tip/quote):', 'info')) || 'info';
   const colors = { info:'#1a2e4a:#4a9af8:💡', warn:'#2e1a0a:#f8a44a:⚠️', tip:'#0a2e1a:#4af868:✅', quote:'#1a1a2e:#8ab4f8:💬' };
   const [bg,border,icon] = (colors[type.toLowerCase()]||colors.info).split(':');
   const html = `<br><div contenteditable="true" style="background:${bg};border-left:3px solid ${border};border-radius:6px;padding:12px 16px;margin:8px 0;font-size:13px;line-height:1.6"><span style="margin-right:8px">${icon}</span>Write your callout here…</div><br>`;
@@ -5381,13 +5382,13 @@ function _switchSheet(i){
   _si=i; _sel={r:0,c:0,r2:0,c2:0}; _editing=false;
   _renderTabs(); _renderGrid();
 }
-function _renameTab(i){
-  const name=prompt('Sheet name:',_wb.sheets[i].name);
+async function _renameTab(i){
+  const name=(await mindAsk('Sheet name:',_wb.sheets[i].name));
   if(name){ _wb.sheets[i].name=name; _renderTabs(); }
 }
-function sheetsAddSheet(){
+async function sheetsAddSheet(){
   if(!_wb) return;
-  const name=prompt('Sheet name:','Sheet'+(_wb.sheets.length+1));
+  const name=(await mindAsk('Sheet name:','Sheet'+(_wb.sheets.length+1)));
   if(!name) return;
   const cols=28,rows=50;
   _wb.sheets.push({name,cells:Array.from({length:rows},()=>Array(cols).fill('')),colW:Array(cols).fill(90),rowH:Array(rows).fill(22)});
@@ -5648,8 +5649,8 @@ function finRemoveSub(catKey, sub, btn) {
   btn.closest('.fin-cm-sub').remove();
 }
 
-function finResetCats() {
-  if (!confirm('Reset all categories to defaults?')) return;
+async function finResetCats() {
+  if (!(await mindSure('Reset all categories to defaults?'))) return;
   localStorage.removeItem(FIN_CATS_SK);
   document.getElementById('fin-cat-modal')?.remove();
   finBuildCatDropdown();
@@ -6121,8 +6122,8 @@ function workAddStudent(){
   // Open creation modal
   workEditStudentModal(null);
 }
-function workDeleteStudent(id){
-  if(!confirm('Delete this student and all records?'))return;
+async function workDeleteStudent(id){
+  if(!(await mindSure('Delete this student and all records?')))return;
   workData.students=workData.students.filter(s=>s.id!==id);
   delete workData.attendance[id]; delete workData.homework[id];
   workSave(); workRenderSidebar(); workRenderAttendance();
@@ -6278,9 +6279,9 @@ function workRenderAttendance(){
   <style>.wa-student-row:hover .wa-gear-btn{opacity:1!important}</style>`;
   wrap.innerHTML=html;
 }
-function workRenameGroup(mk){
+async function workRenameGroup(mk){
   const obj=workData.months.find(m=>m.key===mk);
-  const label=prompt('Rename month group:',obj?.label||workMonthLabel(mk));
+  const label=(await mindAsk('Rename month group:',obj?.label||workMonthLabel(mk)));
   if(!label?.trim())return;
   if(obj) obj.label=label.trim();
   else workData.months.push({key:mk,label:label.trim()});
@@ -7570,13 +7571,13 @@ function workOpenStudentPage(id){
   const backBtn=page.querySelector('button[onclick*="remove()"]');
   if(backBtn){ const orig=backBtn.getAttribute('onclick'); backBtn.setAttribute('onclick', orig+";document.title=({notes:'Notes',calendar:'Calendar',work:'Work',finance:'Finance',graph:'Graph',settings:'Settings'})[curView]||curView"); }
 }
-function workSetSubOnPage(id){
+async function workSetSubOnPage(id){
   const s = workData.students.find(x=>x.id===id);
   if(!s) return;
   const mg = s.monthGroup||workCurrentMonth;
   const cur = (s.subs||{})[mg]||0;
-  const val = prompt(`Lessons in subscription for ${s.name}
-(${workMonthLabel(mg)}):`, cur||'');
+  const val = (await mindAsk(`Lessons in subscription for ${s.name}
+(${workMonthLabel(mg)}):`, cur||''));
   if(val===null) return;
   const n = parseInt(val);
   if(isNaN(n)||n<0) return;
@@ -8103,7 +8104,7 @@ gcalInit();
       try{
         const b=JSON.parse(await inp.files[0].text());
         if(b.type!=='mind-full-backup') throw new Error('This is not a full backup file.');
-        if(!confirm('Replace current data with the backup from '+new Date(b.at).toLocaleString()+'?')) return;
+        if(!(await mindSure('Replace current data with the backup from '+new Date(b.at).toLocaleString()+'?'))) return;
         Object.keys(snapshot()).forEach(k=>localStorage.removeItem(k));
         Object.entries(b.data).forEach(([k,v])=>localStorage.setItem(k,v));
         location.reload();
@@ -8426,8 +8427,8 @@ body.in-notes .quickbar{display:none}
     notes.unshift(n); save(); updateCounts(); editNoteFocus(n.id);
     setTimeout(()=>document.getElementById('nf-title')?.select(),80);
   }
-  function newFolder(){
-    const t=(prompt('Folder name:')||'').trim();
+  async function newFolder(){
+    const t=((await mindAsk('Folder name:'))||'').trim();
     if(t&&!topics.includes(t)){ topics.push(t); save(); renderTopics(); }
   }
   function sortMenu(e){
@@ -8508,15 +8509,15 @@ body.in-notes .quickbar{display:none}
   }
 
   function keyState(){ const b=document.getElementById('h-key'); if(b) b.textContent=localStorage.getItem('ai_key')?'Key saved ✓':'Add AI key'; }
-  function askKey(){
+  async function askKey(){
     const has=!!localStorage.getItem('ai_key');
-    const k=(prompt(has?'A key is already saved. Paste a new one to replace it, type remove to delete it, or press Cancel to keep it.':'Paste your Gemini API key (kept only in this browser).')||'').trim();
+    const k=((await mindAsk(has?'A key is already saved. Paste a new one to replace it, type remove to delete it, or press Cancel to keep it.':'Paste your Gemini API key (kept only in this browser).'))||'').trim();
     if(k.toLowerCase()==='remove') localStorage.removeItem('ai_key');
     else if(k) localStorage.setItem('ai_key',k);
     keyState();
   }
   async function ai(text,el){
-    if(!localStorage.getItem('ai_key')) askKey();
+    if(!localStorage.getItem('ai_key')) await askKey();
     const key=localStorage.getItem('ai_key'); if(!key) return;
     el.textContent='Thinking…';
     try{
@@ -8658,8 +8659,8 @@ body.in-notes .quickbar{display:none}
     list.querySelectorAll('.hbr').forEach(row=>{
       const i=Number(row.dataset.i), h=habits[i];
       row.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ const k=b.dataset.k; h.done[k]?delete h.done[k]:h.done[k]=1; save(); });
-      row.querySelector('.hbn').onclick=()=>{ const n=(prompt('Rename habit:',h.name)||'').trim(); if(n){ h.name=n; save(); } };
-      row.querySelector('.hbx').onclick=()=>{ if(confirm('Delete "'+h.name+'" and its history?')){ habits.splice(i,1); save(); } };
+      row.querySelector('.hbn').onclick=async ()=>{ const n=((await mindAsk('Rename habit:',h.name))||'').trim(); if(n){ h.name=n; save(); } };
+      row.querySelector('.hbx').onclick=async ()=>{ if((await mindSure('Delete "'+h.name+'" and its history?'))){ habits.splice(i,1); save(); } };
     });
   }
   document.getElementById('hb-new').onkeydown=e=>{
@@ -8698,7 +8699,7 @@ body.in-notes .quickbar{display:none}
   document.querySelector('.content').appendChild(view);
   const mc=document.getElementById('mc'), sc=view.querySelector('.mscroll');
   const q=a=>view.querySelector('[data-a="'+a+'"]');
-  const HINT='Double-click to type · scroll to zoom · drag background to move · right-click an arrow to remove it';
+  const HINT='Double-click to type · scroll to zoom · drag background to move · right-click boxes, arrows or background for options';
   const hint=t=>view.querySelector('.mbar span').textContent=t||HINT;
 
   function view_(){ mc.style.transform=`translate(${ox}px,${oy}px) scale(${z})`; q('fit').textContent=Math.round(z*100)+'%'; }
@@ -8720,19 +8721,52 @@ body.in-notes .quickbar{display:none}
     sc.onpointerup=()=>sc.onpointermove=sc.onpointerup=null;
   };
 
+  function menu(ev,items,onColor){
+    document.getElementById('mmenu')?.remove();
+    const box=document.createElement('div'); box.id='mmenu';
+    if(onColor){
+      const row=document.createElement('div'); row.className='dots';
+      ['','#0a84ff','#30d158','#ff9f0a','#ff453a','#bf5af2','#ff375f'].forEach(c=>{
+        const d=document.createElement('i'); d.style.background=c||'#3a3a3c'; d.title=c?'Colour':'Default colour';
+        d.onclick=()=>{ box.remove(); onColor(c); }; row.appendChild(d);
+      });
+      box.appendChild(row);
+    }
+    items.forEach(it=>{
+      if(!it) return box.appendChild(document.createElement('hr'));
+      const d=document.createElement('div'); d.textContent=it[0];
+      d.onclick=()=>{ box.remove(); it[1](); }; box.appendChild(d);
+    });
+    document.body.appendChild(box);
+    box.style.left=Math.min(ev.clientX,innerWidth-box.offsetWidth-8)+'px';
+    box.style.top=Math.max(8,Math.min(ev.clientY,innerHeight-box.offsetHeight-8))+'px';
+    const close=e=>{ if(!box.contains(e.target)){ box.remove(); removeEventListener('pointerdown',close,true); } };
+    addEventListener('pointerdown',close,true);
+  }
+  sc.oncontextmenu=v=>{
+    if(v.target.closest('.mn,g')) return;
+    v.preventDefault();
+    const r=sc.getBoundingClientRect(), x=(v.clientX-r.left-ox)/z, y=(v.clientY-r.top-oy)/z;
+    const add=(t,text)=>()=>{ const n={id:Date.now(),t,text,x,y}; m.nodes.push(n); sel=n.id; save(); draw(); edit(mc.querySelector('[data-id="'+n.id+'"]'),n); };
+    menu(v,[['New goal',add('goal','New goal')],['New step',add('step','New step')],['New question',add('if','Question?')],null,['Reset zoom',()=>{ z=1; ox=oy=20; view_(); }]]);
+  };
+
   function arrows(){
     const by=id=>m.nodes.find(n=>n.id===id);
     const svg=mc.querySelector('svg');
     svg.innerHTML='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8e8e93"/></marker></defs>'+
       m.edges.map((e,i)=>{
-        const A=by(e.a), B=by(e.b), x=A.x+85, y=A.y+32, dx=B.x-A.x, dy=B.y-A.y;
-        const k=Math.min(85/(Math.abs(dx)||1),32/(Math.abs(dy)||1),.5);
-        const pts=`x1="${x+dx*k}" y1="${y+dy*k}" x2="${x+dx*(1-k)}" y2="${y+dy*(1-k)}"`;
-        return `<g data-e="${i}"><line ${pts} stroke="#8e8e93" stroke-width="1.6" marker-end="url(#ah)"/><line ${pts} stroke="transparent" stroke-width="14"/><text x="${x+dx/2+6}" y="${y+dy/2}" fill="#ff9f0a" font-size="13" style="cursor:pointer">${esc(e.label||'')}</text></g>`;
+        const A=by(e.a), B=by(e.b), wa=A.w||170, ha=A.h||64, wb=B.w||170, hb=B.h||64, x=A.x+wa/2, y=A.y+ha/2, dx=B.x+wb/2-x, dy=B.y+hb/2-y;
+        const k=Math.min(wa/2/(Math.abs(dx)||1),ha/2/(Math.abs(dy)||1),.5), k2=Math.min(wb/2/(Math.abs(dx)||1),hb/2/(Math.abs(dy)||1),.5);
+        const pts=`x1="${x+dx*k}" y1="${y+dy*k}" x2="${x+dx*(1-k2)}" y2="${y+dy*(1-k2)}"`;
+        return `<g data-e="${i}"><line ${pts} stroke="#8e8e93" stroke-width="1.6" stroke-dasharray="${e.dash?'6 5':''}" marker-end="url(#ah)"/><line ${pts} stroke="transparent" stroke-width="14"/><text x="${x+dx/2+6}" y="${y+dy/2}" fill="#ff9f0a" font-size="13" style="cursor:pointer">${esc(e.label||'')}</text></g>`;
       }).join('');
     svg.querySelectorAll('[data-e]').forEach(g=>{
       const e=m.edges[Number(g.dataset.e)];
-      g.oncontextmenu=v=>{ v.preventDefault(); m.edges.splice(m.edges.indexOf(e),1); save(); arrows(); };
+      g.oncontextmenu=v=>{ v.preventDefault(); const set=f=>()=>{ f(); save(); arrows(); };
+        menu(v,[['Label: Yes',set(()=>e.label='Yes')],['Label: No',set(()=>e.label='No')],['No label',set(()=>e.label='')],
+        [e.dash?'Solid line':'Dashed line',set(()=>e.dash=!e.dash)],['Reverse direction',set(()=>[e.a,e.b]=[e.b,e.a])],null,
+        ['Delete arrow',set(()=>m.edges.splice(m.edges.indexOf(e),1))]]); };
       g.querySelector('text').onclick=()=>{ e.label=e.label==='Yes'?'No':'Yes'; save(); arrows(); };
     });
   }
@@ -8767,8 +8801,8 @@ body.in-notes .quickbar{display:none}
     mc.innerHTML='<svg></svg>';
     m.nodes.forEach(n=>{
       const el=document.createElement('div');
-      el.className='mn '+n.t+(n.done?' done':''); el.dataset.id=n.id; el.textContent=n.text;
-      const place=()=>{ el.style.left=n.x+'px'; el.style.top=n.y+'px'; };
+      el.className='mn '+n.t+(n.done?' done':'')+(n.shape?' s-'+n.shape:''); el.dataset.id=n.id; el.textContent=n.text;
+      const place=()=>{ el.style.left=n.x+'px'; el.style.top=n.y+'px'; el.style.width=(n.w||170)+'px'; el.style.height=(n.h||64)+'px'; if(n.color&&!n.done){ el.style.borderColor=n.color; el.style.background=n.color+'26'; } };
       place();
       el.onpointerdown=e=>{
         if(el.isContentEditable||e.button) return;
@@ -8782,6 +8816,19 @@ body.in-notes .quickbar{display:none}
         el.onpointerup=()=>{ el.onpointermove=el.onpointerup=null; moved?save():pick(n); };
       };
       el.ondblclick=()=>edit(el,n);
+      el.oncontextmenu=v=>{
+        if(el.isContentEditable) return;
+        v.preventDefault(); sel=n.id; mark();
+        const set=f=>()=>{ f(); save(); draw(); };
+        const shape=(name,id,w,h)=>['Shape: '+name,set(()=>{ n.shape=id; n.w=w; n.h=h; })];
+        menu(v,[['Edit text',()=>edit(el,n)],['Connect to…',()=>{ linking=true; mark(); }],
+          [n.done?'Mark not done':'Mark done',set(()=>n.done=!n.done)],null,
+          shape('Rounded','round',170,64),shape('Rectangle','rect',170,64),shape('Pill','pill',190,60),shape('Circle','circle',120,120),shape('Diamond','diamond',170,110),null,
+          ['Bigger',set(()=>{ n.w=(n.w||170)*1.2; n.h=(n.h||64)*1.2; })],['Smaller',set(()=>{ n.w=Math.max(80,(n.w||170)/1.2); n.h=Math.max(40,(n.h||64)/1.2); })],
+          ['Duplicate',set(()=>{ const c={...n,id:Date.now(),x:n.x+30,y:n.y+30}; m.nodes.push(c); sel=c.id; })],
+          ['Delete',set(()=>{ m.nodes=m.nodes.filter(x=>x!==n); m.edges=m.edges.filter(e=>e.a!==n.id&&e.b!==n.id); sel=null; })]],
+          c=>set(()=>n.color=c)());
+      };
       mc.appendChild(el);
     });
     arrows(); mark(); view_();
@@ -8807,5 +8854,67 @@ body.in-notes .quickbar{display:none}
 })();
 </script>
 <style>#view-map .mscroll{overflow:hidden;position:relative;cursor:grab;touch-action:none}#mc{transform-origin:0 0;width:1px;height:1px}#mc svg{overflow:visible;width:1px;height:1px}.mn.typing{cursor:text;user-select:text;outline:none;height:auto;min-height:64px;display:block;padding-top:20px}</style>
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif}
+html:not(.lt){--bg:#000!important;--surface:#1c1c1e!important;--surface2:#2c2c2e!important;--border:#2c2c2e!important;--border-light:#242426!important;--sidebar-bg:#111113!important;--ink:#f5f5f7!important;--muted:#98989d!important;--subtle:#636366!important;--gold:#0a84ff!important;--gold-d:#0a84ff!important;--gold-bg:#0a2540!important;--purple:#409cff!important;--purple-d:#0a84ff!important;--purple-bg:#0a2540!important}
+body,body *:not(.note-focus-body):not(.note-focus-body *):not(.card-body *):not(.sg-cell){font-family:var(--ui)!important}
+.view-title,.brand,.finance-month-label,.card-title,.note-list-title,.work-empty-text,.fin-empty-text{font-style:normal!important;font-weight:700!important;letter-spacing:-.01em}
+html:not(.lt) :is(.work-sidebar,.work-section-tabs,.wa-month-hd,.finance-month-bar,.finance-entry-form,.fin-day-hd,.finance-right,.cal-side,.cal-week-head,.cal-dow-row){background:#111113!important}
+.btn,.qbtn,.wa-set-btn,.cal-today-btn,.fin-add-btn{border-radius:99px!important}
+.card,.fin-kpi,.fin-cat-bar-item,.nform{border-radius:16px!important}
+.work-empty-icon,.fin-empty-icon,.cap-row-icon,.cal-ctx-icon{display:none!important}
+.work-sec-tab.active{color:#0a84ff!important;border-bottom-color:#0a84ff!important}
+.gear{display:inline-block;width:16px;height:16px;vertical-align:middle;background:currentColor;-webkit-mask:var(--g) center/contain no-repeat;mask:var(--g) center/contain no-repeat;--g:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h2M10 17h10'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='8' cy='17' r='2'/%3E%3C/svg%3E")}
+#mmenu,#mdlg .box{background:rgba(44,44,46,.97);border:1px solid #48484a;border-radius:14px;box-shadow:0 16px 50px rgba(0,0,0,.6);color:#f5f5f7;font-size:13px}
+#mmenu{position:fixed;z-index:99998;min-width:190px;padding:6px;max-height:95vh;overflow:auto}
+#mmenu>div:not(.dots){padding:5px 10px;border-radius:7px;cursor:pointer}#mmenu>div:not(.dots):hover{background:#0a84ff}
+#mmenu hr{border:0;border-top:1px solid #48484a;margin:4px}
+#mmenu .dots{display:flex;gap:7px;padding:6px 8px}#mmenu .dots i{width:18px;height:18px;border-radius:50%;cursor:pointer}
+#mdlg{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+#mdlg .box{width:320px;padding:20px}#mdlg p{white-space:pre-wrap;line-height:1.45;margin-bottom:12px}
+#mdlg input{width:100%;padding:9px 12px;border-radius:9px;border:1px solid #48484a;background:#1c1c1e;color:#f5f5f7;outline:none;margin-bottom:12px}
+#mdlg .row{display:flex;gap:8px;justify-content:flex-end}#mdlg button{border:0;border-radius:99px;padding:7px 18px;background:#636366;color:#fff;cursor:pointer}#mdlg button.ok{background:#0a84ff}
+#toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:99999;background:#2c2c2e;color:#f5f5f7;border-radius:12px;padding:12px 18px;font-size:13px;max-width:90vw;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.mn.s-round{border-radius:14px}.mn.s-rect{border-radius:2px}.mn.s-pill{border-radius:99px}.mn.s-circle{border-radius:50%}
+.mn.s-diamond{border-radius:0;border-color:transparent!important;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);background-image:linear-gradient(#ffffff1f,#ffffff1f)}
+</style>
+<script>
+// ── in-page dialogs instead of browser pop-ups ──
+function mindDialog(message,value){
+  return new Promise(done=>{
+    const sel=getSelection(), range=sel.rangeCount?sel.getRangeAt(0).cloneRange():null, focus=document.activeElement;
+    const o=document.createElement('div'); o.id='mdlg';
+    o.innerHTML='<div class="box"><p></p>'+(value!==null?'<input>':'')+'<div class="row"><button>Cancel</button><button class="ok">OK</button></div></div>';
+    o.querySelector('p').textContent=message;
+    const inp=o.querySelector('input'), [no,ok]=o.querySelectorAll('button');
+    const end=yes=>{ o.remove(); focus?.focus?.(); if(range){ sel.removeAllRanges(); sel.addRange(range); } done(value===null?yes:(yes?inp.value:null)); };
+    ok.onclick=()=>end(true); no.onclick=()=>end(false);
+    ['click','mousedown','pointerdown'].forEach(t=>o.addEventListener(t,e=>e.stopPropagation()));
+    o.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter'){ e.preventDefault(); end(e.target!==no); } if(e.key==='Escape') end(false); };
+    document.body.appendChild(o);
+    if(inp){ inp.value=value; inp.focus(); inp.select(); } else ok.focus();
+  });
+}
+const mindAsk=(msg,val)=>mindDialog(msg,val??''), mindSure=msg=>mindDialog(msg,null);
+window.alert=msg=>{ document.getElementById('toast')?.remove(); const t=document.createElement('div'); t.id='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),4500); };
+// ── one icon style: no emoji in buttons and menus ──
+(function(){
+  const where='.tab,.work-sec-tab,.snav-item,.settings-btn,.fin-icon-btn,.fin-income-btn,.btn,.stb-btn,.sg-ctx-item,.tcm-item,.ncm-item,.nst-btn,.topbar-right button,.fin-cat-bar-name,.fin-entry-sub,.fin-kpi-sub';
+  const emoji=/[\p{Extended_Pictographic}\uFE0F]\s*/gu;
+  function clean(){
+    document.querySelectorAll(where).forEach(el=>{
+      const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT); let t;
+      while((t=walk.nextNode())){ const v=t.nodeValue.replace(emoji,''); if(v!==t.nodeValue) t.nodeValue=v; }
+      if(el.matches('.settings-btn,.fin-icon-btn')&&!el.textContent.trim()&&!el.querySelector('.gear')) el.innerHTML='<span class="gear"></span>';
+    });
+  }
+  let due=0;
+  new MutationObserver(()=>{ if(!due) due=requestAnimationFrame(()=>{ due=0; clean(); }); }).observe(document.body,{childList:true,subtree:true,characterData:true});
+  clean();
+  const dark=applyDark;
+  window.applyDark=on=>{ dark(on); document.documentElement.classList.toggle('lt',!on); };
+  document.documentElement.classList.toggle('lt',cfg.dark===false);
+})();
+</script>
 </body>
 </html>
