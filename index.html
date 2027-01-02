@@ -1427,7 +1427,7 @@ function pulse(){
 }
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function txt(h){const d=document.createElement('div');d.innerHTML=h||'';return d.textContent||''}
-function dkey(d){return d.toISOString().split('T')[0]}
+function dkey(d){return d.toLocaleDateString('en-CA')}
 
 // ── NAV ──
 function show(v){
@@ -1863,7 +1863,7 @@ function toggleExp(id){
 
 // ── CALENDAR ──
 let calView='week';
-const CAL_FIXED_SLOT_H=9;
+const CAL_FIXED_SLOT_H=12;
 let calSlotH=CAL_FIXED_SLOT_H; // fixed calendar scale
 let evtMoveState=null; // {dk,idx,durationMin,hasMoved,targetDk,targetMin}
 
@@ -1924,24 +1924,29 @@ const col=getColor(evt.color||'blue');return`background:${col.bg};border-left-co
 
 // ── NAV ──
 function setCalView(v){
+  if(v==='month'&&calView==='week'){
+    // open the month of today if it is in the visible week, else the week's main month
+    const mon=new Date(selDate+'T12:00:00'); mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
+    const diff=(new Date(dkey(new Date())+'T12:00:00')-mon)/864e5;
+    const ref=new Date(mon); ref.setDate(mon.getDate()+3);
+    const d=diff>=0&&diff<7?new Date():ref; calYear=d.getFullYear(); calMonth=d.getMonth();
+  }
   calView=v;
   document.getElementById('cvbtn-week').classList.toggle('active',v==='week');
   document.getElementById('cvbtn-month').classList.toggle('active',v==='month');
   renderCal();
 }
 function calNav(dir){
-  if(calView==='week'){
-    const sc=document.getElementById('cal-wscroll');
-    if(sc&&_stripAnchor){sc.scrollLeft+=dir*7*CAL_DAY_W;return;}
-    if(sc&&_stripAnchor){sc.scrollLeft+=dir*7*CAL_DAY_W;return;}
-  const d=new Date(selDate+'T12:00:00');d.setDate(d.getDate()+dir*7);selDate=dkey(d);calYear=d.getFullYear();calMonth=d.getMonth();
-  }
+  if(calView==='week'){const d=new Date(selDate+'T12:00:00');d.setDate(d.getDate()+dir*7);selDate=dkey(d);calYear=d.getFullYear();calMonth=d.getMonth();}
   else{calMonth+=dir;if(calMonth<0){calMonth=11;calYear--}if(calMonth>11){calMonth=0;calYear++}}
-  renderCal();
+  renderCalInPlaceV();
 }
 function calGoToday(){
   const n=new Date();calYear=n.getFullYear();calMonth=n.getMonth();selDate=dkey(n);
-  if(calView==='week'&&_stripAnchor){calScrollToDate(selDate,true);return;}
+  renderCalInPlaceV();
+}
+function renderCalInPlaceV(){
+  const v=document.getElementById('cal-wvscroll');_calSavedV=v?v.scrollTop:null;
   renderCal();
 }
 function calMiniNav(dir){
@@ -2237,7 +2242,8 @@ function renderWeek(){
 
     // Scroll to 10am
     const vsc=document.getElementById('cal-wvscroll');
-    const initialScroll=Math.floor(10*60/15)*calSlotH;
+    const initialScroll=_calSavedV??Math.floor(8*60/15)*calSlotH-10;
+    _calSavedV=null;
     if(vsc) vsc.scrollTop=initialScroll;
 
     // Set gutter body scroll to match
@@ -2335,7 +2341,8 @@ function calUpdateSelFromScroll(){
 
 function _calMonthLabel(d){
   const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
-  return MONTHS[d.getMonth()]+' '+d.getFullYear();
+  const t=new Date(d); t.setDate(t.getDate()+3-(t.getDay()+6)%7); // the week's Thursday
+  return MONTHS[t.getMonth()]+' '+t.getFullYear();
 }
 
 // ── DRAG TO CREATE (pointer events — works on touchpad) ──
@@ -2399,7 +2406,7 @@ function _cPtrUp(e){
     capEl.removeEventListener('pointercancel',_cPtrUp);
     try{if(cDragPointerId!=null)capEl.releasePointerCapture(cDragPointerId);}catch(_){}
   }
-  const dk=cDragDk, sm=cDragStartMin, em=cDragEndMin;
+  const dk=cDragDk, sm=cDragStartMin, em=cDragMoved?cDragEndMin:Math.min(1439,cDragStartMin+60);
   if(cDragGhost){cDragGhost.remove();cDragGhost=null;}
   cDragDk=null;cDragStartMin=null;cDragEndMin=null;cDragActive=false;cDragPointerId=null;cDragMoved=false;cDragSlotEl=null;
   if(sm===null||em===null||em<=sm||!dk)return;
@@ -2441,14 +2448,15 @@ function evtDragStart(e,dk,idx){
   const hpx=Math.max(calSlotH,(en-s)/15*calSlotH);
   pv.style.top=(s/15*calSlotH)+'px';
   pv.style.height=hpx+'px';
-  evtMoveState={dk,idx,durationMin:Math.max(15,en-s),hasMoved:false,targetDk:dk,targetMin:s,preview:pv,title:evt.title||''};
+  evtMoveState={grab:Math.max(0,Math.floor((e.clientY-e.currentTarget.getBoundingClientRect().top)/calSlotH)*15),x0:e.clientX,y0:e.clientY,dk,idx,durationMin:Math.max(15,en-s),hasMoved:false,targetDk:dk,targetMin:s,preview:pv,title:evt.title||''};
   document.addEventListener('mousemove',evtDragMove);
   document.addEventListener('mouseup',evtDragEnd);
 }
 function evtDragMove(e){
   if(!evtMoveState)return;
   const dx=Math.abs(e.movementX||0),dy=Math.abs(e.movementY||0);
-  if(dx+dy>0)evtMoveState.hasMoved=true;
+  if(Math.hypot(e.clientX-evtMoveState.x0,e.clientY-evtMoveState.y0)<5&&!evtMoveState.hasMoved)return;
+  evtMoveState.hasMoved=true;
   const els=document.elementsFromPoint(e.clientX,e.clientY);
   const slot=els.find(el=>el.classList?.contains('cal-slot')&&el.dataset.dk&&el.dataset.min!==undefined);
   if(!slot)return;
@@ -2456,7 +2464,7 @@ function evtDragMove(e){
   if(Number.isNaN(min))return;
   const prevDk=evtMoveState.targetDk;
   evtMoveState.targetDk=slot.dataset.dk;
-  evtMoveState.targetMin=min;
+  evtMoveState.targetMin=Math.max(0,Math.min(1440-evtMoveState.durationMin,min-evtMoveState.grab));
   const pv=evtMoveState.preview;
   if(pv){
     // move preview into new column if day changed
@@ -2524,12 +2532,13 @@ function cResizeStart(e,dk,idx){
     const dMin=Math.round(dy/calSlotH)*15;
     const[sh,sm]=evt.start.split(':').map(Number);
     const newMin=Math.max(sh*60+sm+15,Math.min(origEndMin+dMin,24*60-1));
-    evt.end=minToStr(newMin);save();renderCalInPlace();
+    evt.end=minToStr(newMin);const el=document.getElementById('evt-'+dk+'-'+idx);if(el)el.style.height=Math.max(calSlotH,(newMin-sh*60-sm)/15*calSlotH)+'px';
   };
   const onUp2=()=>{
     document.removeEventListener('mousemove',onMove);
     document.removeEventListener('mouseup',onUp2);
     gcalUpdateEvent(evt,dk);
+    _dragJustEnded=true;setTimeout(()=>_dragJustEnded=false,300);save();renderCalInPlace();
   };
   document.addEventListener('mousemove',onMove);document.addEventListener('mouseup',onUp2);
 }
@@ -2594,7 +2603,7 @@ function renderMonth(){
     const evts=(calEvts[dk2]||[]).map((e,i)=>({...e,idx:i,dk:dk2}));
     const rec=(recurMap[dk2]||[]).map(e=>({...e,idx:e._oIdx,dk:e._oDk,isRecur:true}));
     const nts=notes.filter(n=>n.calDate===dk2).map(n=>({title:n.title||'(note)',color:'blue',isNote:true,nid:n.id}));
-    const all=[...evts,...rec,...nts];const shown=all.slice(0,3),ov=all.length-3;
+    const all=[...evts,...rec,...nts].sort((a,b)=>(a.start||'').localeCompare(b.start||''));const shown=all.slice(0,3),ov=all.length-3;
     cells+=`<div class="cal-cell ${isOther?'other-month':''} ${isT?'is-today':''} ${isSel?'is-sel':''}"
       onclick="selDate='${dk2}';renderCal()"
       ondblclick="event.stopPropagation();showAddPop(event,'${dk2}','09:00','10:00')"
@@ -3601,7 +3610,7 @@ function notionUpdateEvent(){} // removed
     }
 
     // Skip all other shortcuts when typing in an input
-    if(inInput) return;
+    if(inInput||curView!=='calendar') return;
 
     // ── Global calendar shortcuts (no input focused) ──
 
@@ -8489,7 +8498,7 @@ body.in-notes .quickbar{display:none}
    <div class="hc"><h3>Assistant <span><button class="btn" id="h-key">AI key</button> <button class="btn" id="h-go">Plan my day</button></span></h3><div class="out" id="h-focus"></div><input type="text" id="h-q" placeholder="Ask a question and press Enter"/><label><input type="checkbox" id="h-note"/> Include my last opened note</label><div class="out" id="h-ans"></div></div>
    <div class="h-sec"><h2>News</h2><div class="seg"><button data-m="topics">Today</button><button data-m="week">This week</button></div></div>
    <div class="hc sum"><h3>Summary <em>Written by AI from the headlines</em></h3><div id="h-sum" class="out"></div></div>
-   <div class="hc"><h3>Original headlines <em>From news sources</em></h3><div id="h-news">Loading…</div></div><div class="h-ver">Mind · version 15</div></div>`;
+   <div class="hc"><h3>Original headlines <em>From news sources</em></h3><div id="h-news">Loading…</div></div><div class="h-ver">Mind · version 16</div></div>`;
   document.querySelector('.content').appendChild(view);
   const $=id=>document.getElementById(id);
 
@@ -9062,7 +9071,7 @@ window.alert=msg=>{ document.getElementById('toast')?.remove(); const t=document
 #h-news li{display:flex;gap:14px;justify-content:space-between;line-height:1.45}#h-news li small{white-space:nowrap}
 #h-news ul{margin:0}
 .h-ver{text-align:center;color:#48484a;font-size:11px}
-body.on-home .quickbar{display:none}
+body.on-home .quickbar,body:has(#view-calendar.active) .quickbar{display:none}
 </style>
 <script>
 (function(){
@@ -9129,6 +9138,45 @@ body.on-home .quickbar{display:none}
   inp.onchange=async()=>{ for(const f of inp.files) importICS(await f.text()); inp.value=''; };
   const btn=document.createElement('button'); btn.className='btn'; btn.textContent='Import .ics'; btn.onclick=()=>inp.click();
   document.querySelector('.cal-header').append(btn,inp);
+})();
+</script>
+<style>
+.cal-evt{border-radius:7px;box-shadow:0 0 0 1px #000}
+.cal-allday{font-size:11px;background:#1e3a5f;color:#cfe0ff;border-radius:5px;padding:1px 6px;margin-top:3px;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+</style>
+<script>
+// ── CALENDAR: side-by-side overlaps and all-day events in week view ──
+(function(){
+  const week=renderWeek;
+  window.renderWeek=function(){
+    week();
+    document.querySelectorAll('.cal-day-col').forEach(col=>{
+      const dk=col.id.slice(8);
+      const list=[...col.querySelectorAll('.cal-evt')].map(el=>({el,top:parseFloat(el.style.top),end:parseFloat(el.style.top)+parseFloat(el.style.height)})).sort((a,b)=>a.top-b.top||b.end-a.end);
+      let group=[], lanes=[], edge=-1;
+      const flush=()=>{ group.forEach(o=>{ const w=100/lanes.length; o.el.style.left=`calc(${o.lane*w}% + 2px)`; o.el.style.width=`calc(${w}% - 4px)`; o.el.style.right='auto'; }); group=[]; lanes=[]; };
+      list.forEach(o=>{
+        if(o.top>=edge) flush();
+        let i=lanes.findIndex(end=>end<=o.top); if(i<0) i=lanes.length;
+        lanes[i]=o.end; o.lane=i; group.push(o); edge=Math.max(edge,o.end);
+      });
+      flush();
+    });
+    const heads=document.querySelectorAll('.cal-week-head-cell');
+    document.querySelectorAll('.cal-day-col').forEach((col,n)=>{
+      const dk=col.id.slice(8), day=[new Date(dk+'T12:00:00')];
+      Object.entries(calEvts).forEach(([k,list])=>(list||[]).forEach((e,i)=>{
+        if(e.start) return;
+        if(!(k===dk?!(e.exceptions||[]).includes(dk):getRecurDates(e,k,day).length)) return;
+        const pill=document.createElement('div'); pill.className='cal-allday'; pill.textContent=e.title; pill.title=e.title;
+        pill.onclick=ev=>{ ev.stopPropagation(); showEvtPop(ev,k,i); };
+        pill.oncontextmenu=ev=>{ ev.preventDefault(); ev.stopPropagation(); showCtxMenu(ev,k,i); };
+        heads[n]?.appendChild(pill);
+      }));
+    });
+  };
+  let t;
+  addEventListener('resize',()=>{ clearTimeout(t); t=setTimeout(()=>{ if(curView==='calendar') renderCalInPlace(); },200); });
 })();
 </script>
 </body>
